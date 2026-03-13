@@ -99,8 +99,8 @@ export async function POST(request: Request) {
     const status = body?.status ?? Status.PENDING;
     const dueDate = body?.dueDate ? parseDate(body.dueDate) : null;
 
-    if (!title || !projectId) {
-      return jsonError("title and projectId are required", 400);
+    if (!title) {
+      return jsonError("title is required", 400);
     }
 
     if (!isEnumValue(Priority, priority)) {
@@ -115,13 +115,15 @@ export async function POST(request: Request) {
       return jsonError("Invalid dueDate", 400);
     }
 
-    const project = await db.project.findUnique({
-      where: { id: projectId },
-      select: { id: true },
-    });
+    if (projectId) {
+        const project = await db.project.findUnique({
+        where: { id: projectId },
+        select: { id: true },
+        });
 
-    if (!project) {
-      return jsonError("Invalid projectId", 400);
+        if (!project) {
+        return jsonError("Invalid projectId", 400);
+        }
     }
 
     if (assigneeId) {
@@ -139,7 +141,7 @@ export async function POST(request: Request) {
       data: {
         title,
         description,
-        projectId,
+        projectId: projectId || null,
         assigneeId: assigneeId ?? null,
         priority,
         status,
@@ -176,7 +178,7 @@ export async function POST(request: Request) {
               <p>Waxaa laguugu soo assign-gareeyay shaqo cusub oo nidaamka ku jirta:</p>
               <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
                 <p><strong>Title:</strong> ${task.title}</p>
-                <p><strong>Project:</strong> ${task.project.name}</p>
+                <p><strong>Project:</strong> ${task.project?.name || "No Project Attached"}</p>
                 <p><strong>Priority:</strong> ${task.priority}</p>
                 <p><strong>Due Date:</strong> ${task.dueDate ? new Date(task.dueDate).toLocaleDateString() : 'Lama sheegin'}</p>
               </div>

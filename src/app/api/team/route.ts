@@ -23,6 +23,7 @@ export async function GET(request: Request) {
             }
           : {}),
         ...(role && isEnumValue(Role, role) ? { role } : {}),
+        ...(auth.user.role === "MANAGER" ? { role: { not: "ADMIN" } } : {}),
       },
       select: {
         id: true,

@@ -59,6 +59,10 @@ export async function PATCH(request: Request, context: RouteContext) {
       return jsonError("Invalid role value", 400);
     }
 
+    if (auth.user.role === "MANAGER" && role === "ADMIN") {
+        return jsonError("Forbidden. Managers cannot assign ADMIN role.", 403);
+    }
+
     if (email) {
       const existing = await db.user.findFirst({
         where: {
@@ -109,6 +113,13 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
   try {
     const { id } = await context.params;
+
+    if (auth.user.role === "MANAGER") {
+        const targetUser = await db.user.findUnique({ where: { id }, select: { role: true } });
+        if (targetUser?.role === "ADMIN") {
+             return jsonError("Forbidden. Managers cannot delete ADMIN users.", 403);
+        }
+    }
 
     await db.user.delete({ where: { id } });
 

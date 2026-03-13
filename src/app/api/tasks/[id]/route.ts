@@ -97,7 +97,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       priority?: (typeof Priority)[keyof typeof Priority];
       status?: (typeof Status)[keyof typeof Status];
       dueDate?: Date | null;
-      projectId?: string;
+      projectId?: string | null;
       assigneeId?: string | null;
     } = {};
 
@@ -124,8 +124,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         }
       }
 
-      if (Object.prototype.hasOwnProperty.call(body, "projectId") && body.projectId) {
-        data.projectId = String(body.projectId);
+      if (Object.prototype.hasOwnProperty.call(body, "projectId")) {
+        data.projectId = body.projectId ? String(body.projectId) : null;
       }
 
       if (Object.prototype.hasOwnProperty.call(body, "assigneeId")) {

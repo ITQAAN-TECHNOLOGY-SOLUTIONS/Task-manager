@@ -126,7 +126,7 @@ export default function TasksPage() {
         title: formData.get("title"),
         description: formData.get("description"),
         dueDate: formData.get("dueDate"),
-        projectId,
+        projectId: projectId === "none" || projectId === "" ? null : projectId,
         assigneeId: assigneeId === "none" ? null : assigneeId,
         priority,
         status,
@@ -163,7 +163,7 @@ export default function TasksPage() {
         title: formData.get("title"),
         description: formData.get("description"),
         dueDate: formData.get("dueDate"),
-        projectId,
+        projectId: projectId === "none" || projectId === "" ? null : projectId,
         assigneeId: assigneeId === "none" ? null : assigneeId,
         priority,
         status,
@@ -259,17 +259,20 @@ export default function TasksPage() {
                     <Input name="title" placeholder="What needs to be done?" required />
                   </div>
                   
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Project</label>
-                    <Select value={projectId} onValueChange={setProjectId} required>
-                      <SelectTrigger><SelectValue placeholder="Select Project" /></SelectTrigger>
-                      <SelectContent>
-                        {projects.map(p => (
-                          <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {role === "ADMIN" && (
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Project</label>
+                        <Select value={projectId} onValueChange={setProjectId}>
+                        <SelectTrigger><SelectValue placeholder="Select Project (Optional)" /></SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="none">No Project</SelectItem>
+                            {projects.map(p => (
+                            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                            ))}
+                        </SelectContent>
+                        </Select>
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Assign To</label>
@@ -350,7 +353,7 @@ export default function TasksPage() {
                 transition={{ delay: index * 0.05 }}
               >
                 <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 hover:shadow-md transition-shadow group relative">
-                    {role === "ADMIN" && (
+                    {(role === "ADMIN" || role === "MANAGER") && (
                         <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
                                 setEditingTask(task);
@@ -464,17 +467,20 @@ export default function TasksPage() {
                     <Input name="title" defaultValue={editingTask.title} required />
                     </div>
                     
-                    <div className="space-y-2">
-                    <label className="text-sm font-medium">Project</label>
-                    <Select value={projectId} onValueChange={setProjectId} required>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                        {projects.map(p => (
-                            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                        ))}
-                        </SelectContent>
-                    </Select>
-                    </div>
+                    {role === "ADMIN" && (
+                        <div className="space-y-2">
+                        <label className="text-sm font-medium">Project</label>
+                        <Select value={projectId || "none"} onValueChange={setProjectId}>
+                            <SelectTrigger><SelectValue placeholder="Select Project (Optional)" /></SelectTrigger>
+                            <SelectContent>
+                            <SelectItem value="none">No Project</SelectItem>
+                            {projects.map(p => (
+                                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                            ))}
+                            </SelectContent>
+                        </Select>
+                        </div>
+                    )}
 
                     <div className="space-y-2">
                     <label className="text-sm font-medium">Assign To</label>

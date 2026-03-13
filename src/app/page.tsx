@@ -87,7 +87,7 @@ interface Summary {
         </div>
 
         {/* Top Stats Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-${role === "ADMIN" ? "4" : "2"} gap-6`}>
           <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
             <div className="flex justify-between items-start mb-4">
               <div className={`p-3 rounded-2xl bg-blue-50 dark:bg-blue-900/20`}>
@@ -98,15 +98,17 @@ interface Summary {
             <h3 className="text-3xl font-bold">{summary?.totalTasks || 0}</h3>
           </Card>
 
-          <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-            <div className="flex justify-between items-start mb-4">
-              <div className={`p-3 rounded-2xl bg-orange-50 dark:bg-orange-900/20`}>
-                <Clock className={`w-6 h-6 text-orange-600`} />
+          {role === "ADMIN" && (
+            <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+              <div className="flex justify-between items-start mb-4">
+                <div className={`p-3 rounded-2xl bg-orange-50 dark:bg-orange-900/20`}>
+                  <Clock className={`w-6 h-6 text-orange-600`} />
+                </div>
               </div>
-            </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Projects</p>
-            <h3 className="text-3xl font-bold">{summary?.totalProjects || 0}</h3>
-          </Card>
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Projects</p>
+              <h3 className="text-3xl font-bold">{summary?.totalProjects || 0}</h3>
+            </Card>
+          )}
 
           <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
             <div className="flex justify-between items-start mb-4">
@@ -118,20 +120,22 @@ interface Summary {
             <h3 className="text-3xl font-bold">{summary?.statusBreakdown["COMPLETED"] || 0}</h3>
           </Card>
 
-          <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-            <div className="flex justify-between items-start mb-4">
-              <div className={`p-3 rounded-2xl bg-rose-50 dark:bg-rose-900/20`}>
-                <ArrowUpRight className={`w-6 h-6 text-rose-600`} />
+          {role === "ADMIN" && (
+            <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+              <div className="flex justify-between items-start mb-4">
+                <div className={`p-3 rounded-2xl bg-rose-50 dark:bg-rose-900/20`}>
+                  <ArrowUpRight className={`w-6 h-6 text-rose-600`} />
+                </div>
               </div>
-            </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Net Profit</p>
-            <h3 className="text-3xl font-bold text-rose-600">${summary?.finance.netProfit.toLocaleString() || 0}</h3>
-          </Card>
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Net Profit</p>
+              <h3 className="text-3xl font-bold text-rose-600">${summary?.finance.netProfit.toLocaleString() || 0}</h3>
+            </Card>
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="p-8 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 flex flex-col items-center justify-center relative">
-              <h3 className="font-bold text-lg text-slate-900 dark:text-white absolute top-6 left-8">Project Completion</h3>
+              <h3 className="font-bold text-lg text-slate-900 dark:text-white absolute top-6 left-8">Task Completion</h3>
               <div className="h-[250px] w-full relative mt-8 flex items-center justify-center">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>

@@ -58,8 +58,7 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
   const filteredNavItems = navItems.filter((item) => {
     if (role === "ADMIN") return true;
     if (role === "MANAGER") {
-      // Manager can't see Finance or Clients
-      return !["Finance", "Clients"].includes(item.name);
+      return ["Dashboard", "Tasks", "Team", "Settings"].includes(item.name);
     }
     if (role === "TEAM_MEMBER") {
       // Team member can only see Tasks

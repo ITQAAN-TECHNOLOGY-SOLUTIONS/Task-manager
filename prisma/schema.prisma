@@ -91,8 +91,8 @@ model Task {
   priority    Priority   @default(MEDIUM)
   status      Status     @default(PENDING)
   dueDate     DateTime?
-  projectId   String
-  project     Project    @relation(fields: [projectId], references: [id])
+  projectId   String?
+  project     Project?   @relation(fields: [projectId], references: [id])
   assigneeId  String?
   assignee    User?      @relation("AssignedTasks", fields: [assigneeId], references: [id])
   createdAt   DateTime   @default(now())
