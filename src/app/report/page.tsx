@@ -11,8 +11,15 @@ import {
   Clock,
   AlertTriangle,
   FileBarChart,
+  Download,
+  Calendar,
+  MoreVertical,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import * as XLSX from "xlsx";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
   BarChart,
   Bar,
@@ -25,6 +32,12 @@ import {
   PieChart,
   Pie,
 } from "recharts";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 interface ReportSummary {
   totalProjects: number;
@@ -50,15 +63,91 @@ const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444"];
 export default function ReportsPage() {
   const [data, setData] = useState<ReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [timeframe, setTimeframe] = useState("YEARLY"); // WEEKLY or YEARLY
 
   useEffect(() => {
-    fetch("/api/report/summary")
+    fetch(`/api/report/summary?timeframe=${timeframe}`)
       .then((res) => res.json())
       .then((json) => {
         if (json.data) setData(json.data);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [timeframe]);
+
+  const handleDownloadCSV = () => {
+    if (!data) return;
+    const csvContent = "data:text/csv;charset=utf-8,"
+      + "Report Name,Value\n"
+      + `Total Projects,${data.totalProjects}\n`
+      + `Total Tasks,${data.totalTasks}\n`
+      + `Completed Tasks,${data.statusBreakdown["COMPLETED"] || 0}\n`
+      + `Net Profit,${data.finance.netProfit}\n`;
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `Taskly_Report_${timeframe.toLowerCase()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleDownloadPDF = () => {
+    if (!data) return;
+    const doc = new jsPDF();
+    doc.setFontSize(22);
+    doc.text(`Taskly ${timeframe} Report`, 14, 22);
+
+    doc.setFontSize(14);
+    doc.text("Executive Summary", 14, 35);
+    autoTable(doc, {
+      startY: 40,
+      head: [["Metric", "Value"]],
+      body: [
+        ["Total Projects", data.totalProjects],
+        ["Total Tasks", data.totalTasks],
+        ["Completed Tasks", data.statusBreakdown["COMPLETED"] || 0],
+        ["Net Profit ($)", data.finance.netProfit.toLocaleString()],
+      ],
+    });
+
+    const finalY = (doc as any).lastAutoTable.finalY + 15;
+    doc.text("Project Performance", 14, finalY);
+    autoTable(doc, {
+      startY: finalY + 5,
+      head: [["Project Name", "Completed Tasks", "Total Tasks", "Progress (%)"]],
+      body: data.projectPerformance.map((p) => [
+        p.name, p.completedTasks, p.totalTasks, p.progress
+      ]),
+    });
+
+    doc.save(`Taskly_Report_${timeframe.toLowerCase()}.pdf`);
+  };
+
+  const handleDownloadExcel = () => {
+    if (!data) return;
+    const wb = XLSX.utils.book_new();
+
+    const summaryData = [
+      { Metric: "Total Projects", Value: data.totalProjects },
+      { Metric: "Total Tasks", Value: data.totalTasks },
+      { Metric: "Completed Tasks", Value: data.statusBreakdown["COMPLETED"] || 0 },
+      { Metric: "Net Profit ($)", Value: data.finance.netProfit },
+    ];
+    const wsSummary = XLSX.utils.json_to_sheet(summaryData);
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+
+    const projectsData = data.projectPerformance.map(p => ({
+      "Project Name": p.name,
+      "Completed Tasks": p.completedTasks,
+      "Total Tasks": p.totalTasks,
+      "Progress (%)": p.progress
+    }));
+    const wsProjects = XLSX.utils.json_to_sheet(projectsData);
+    XLSX.utils.book_append_sheet(wb, wsProjects, "Projects");
+
+    XLSX.writeFile(wb, `Taskly_Report_${timeframe.toLowerCase()}.xlsx`);
+  };
 
   if (loading) return <div className="p-10 text-center">Loading Report...</div>;
   if (!data) return <div className="p-10 text-center">No report data available.</div>;
@@ -68,9 +157,51 @@ export default function ReportsPage() {
 
   return (
     <div className="p-8 max-w-[1600px] mx-auto space-y-8">
-      <div>
-        <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Internal Reports</h1>
-        <p className="text-slate-500">Comprehensive overview of projects, tasks, and finances</p>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm">
+        <div>
+          <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Internal Reports</h1>
+          <p className="text-slate-500">Comprehensive overview of projects, tasks, and finances</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto">
+            <button
+              onClick={() => setTimeframe("WEEKLY")}
+              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "WEEKLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Weekly
+            </button>
+            <button
+              onClick={() => setTimeframe("MONTHLY")}
+              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "MONTHLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Monthly
+            </button>
+            <button
+              onClick={() => setTimeframe("YEARLY")}
+              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "YEARLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Yearly
+            </button>
+          </div>
+          <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                  <Button className="bg-orange-600 hover:bg-orange-700 text-white rounded-xl gap-2 h-11 w-full sm:w-auto">
+                    <Download className="w-4 h-4" /> Download
+                  </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={handleDownloadPDF} className="gap-2">
+                      PDF Document (.pdf)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleDownloadExcel} className="gap-2">
+                      Excel Spreadsheet (.xlsx)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleDownloadCSV} className="gap-2">
+                      CSV File (.csv)
+                  </DropdownMenuItem>
+              </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {/* Stats Grid */}

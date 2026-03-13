@@ -43,9 +43,30 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
+import { signOut, useSession } from "next-auth/react";
+
 export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
+
+  const handleLogout = async () => {
+    await signOut({ callbackUrl: "/login" });
+  };
+
+  const filteredNavItems = navItems.filter((item) => {
+    if (role === "ADMIN") return true;
+    if (role === "MANAGER") {
+      // Manager can't see Finance or Clients
+      return !["Finance", "Clients"].includes(item.name);
+    }
+    if (role === "TEAM_MEMBER") {
+      // Team member can only see Tasks
+      return ["Tasks"].includes(item.name);
+    }
+    return false;
+  });
 
   return (
     <div
@@ -74,7 +95,7 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
 
       {/* Navigation Links */}
       <div className="flex-1 px-4 space-y-1 overflow-y-auto scrollbar-hide">
-        {navItems.map((item) => {
+        {filteredNavItems.map((item) => {
           const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
           const Icon = item.icon;
 
@@ -105,7 +126,10 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
       {/* Sidebar Footer */}
       <div className="p-6 space-y-4">
         {/* Logout */}
-        <button className="flex items-center gap-3 text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors w-full px-4">
+        <button 
+          onClick={handleLogout}
+          className="flex items-center gap-3 text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors w-full px-4"
+        >
           <LogOut className="w-5 h-5" />
           {(!collapsed || isMobile) && <span className="font-medium">Logout</span>}
         </button>

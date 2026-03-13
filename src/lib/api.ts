@@ -34,7 +34,10 @@ export async function requireAuth() {
   const session = await getServerSession(authOptions);
   const user = session?.user as SessionUser | undefined;
 
+  console.log("requireAuth - Full Session Object:", JSON.stringify(session, null, 2));
+
   if (!user?.id) {
+    console.warn("requireAuth - Denied access: No user ID found in session");
     return {
       user: null,
       unauthorized: jsonError("Unauthorized", 401),

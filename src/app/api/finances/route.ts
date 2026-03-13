@@ -5,6 +5,10 @@ export async function GET(request: Request) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
 
+  if (auth.user.role !== "ADMIN") {
+    return jsonError("Access denied. Admin only.", 403);
+  }
+
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type"); // INCOME or EXPENSE

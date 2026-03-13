@@ -77,6 +77,20 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (!assignee) return jsonError("Invalid assigneeId", 400);
     }
 
+    const task = await db.task.findUnique({
+      where: { id: String(id) },
+      select: { assigneeId: true },
+    });
+
+    if (!task) return jsonError("Task not found", 404);
+
+    const isAssignee = task.assigneeId === auth.user.id;
+    const isPrivileged = auth.user.role === "ADMIN" || auth.user.role === "MANAGER";
+
+    if (!isPrivileged && !isAssignee) {
+      return jsonError("Forbidden. You can only update tasks assigned to you.", 403);
+    }
+
     const data: {
       title?: string;
       description?: string | null;
@@ -87,29 +101,36 @@ export async function PATCH(request: Request, context: RouteContext) {
       assigneeId?: string | null;
     } = {};
 
-    if (body?.title) data.title = String(body.title).trim();
-    if (Object.prototype.hasOwnProperty.call(body, "description")) {
-      data.description = body.description ? String(body.description).trim() : null;
-    }
-    if (body?.priority) data.priority = body.priority;
-    if (body?.status) data.status = body.status;
-
-    if (Object.prototype.hasOwnProperty.call(body, "dueDate")) {
-      if (!body.dueDate) {
-        data.dueDate = null;
-      } else {
-        const dueDate = parseDate(body.dueDate);
-        if (!dueDate) return jsonError("Invalid dueDate", 400);
-        data.dueDate = dueDate;
+    // If only assignee (not admin/manager), they can ONLY update the status
+    if (!isPrivileged && isAssignee) {
+      if (body?.status) data.status = body.status;
+      // Ignore other fields
+    } else {
+      // Admin/Manager can update everything
+      if (body?.title) data.title = String(body.title).trim();
+      if (Object.prototype.hasOwnProperty.call(body, "description")) {
+        data.description = body.description ? String(body.description).trim() : null;
       }
-    }
+      if (body?.priority) data.priority = body.priority;
+      if (body?.status) data.status = body.status;
 
-    if (Object.prototype.hasOwnProperty.call(body, "projectId") && body.projectId) {
-      data.projectId = String(body.projectId);
-    }
+      if (Object.prototype.hasOwnProperty.call(body, "dueDate")) {
+        if (!body.dueDate) {
+          data.dueDate = null;
+        } else {
+          const dueDate = parseDate(body.dueDate);
+          if (!dueDate) return jsonError("Invalid dueDate", 400);
+          data.dueDate = dueDate;
+        }
+      }
 
-    if (Object.prototype.hasOwnProperty.call(body, "assigneeId")) {
-      data.assigneeId = body.assigneeId ? String(body.assigneeId) : null;
+      if (Object.prototype.hasOwnProperty.call(body, "projectId") && body.projectId) {
+        data.projectId = String(body.projectId);
+      }
+
+      if (Object.prototype.hasOwnProperty.call(body, "assigneeId")) {
+        data.assigneeId = body.assigneeId ? String(body.assigneeId) : null;
+      }
     }
 
     const updated = await db.task.update({
@@ -141,6 +162,11 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
   try {
     const { id } = await context.params;
+
+    if (auth.user.role !== "ADMIN") {
+      return jsonError("Forbidden. Only ADMIN can delete tasks.", 403);
+    }
+
     await db.task.delete({ where: { id } });
 
     return jsonOk({ success: true });

@@ -12,6 +12,8 @@ import {
   Filter,
   Download,
   Calendar,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,6 +33,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "react-toastify";
+import { useSession } from "next-auth/react";
 
 interface FinanceRecord {
   id: string;
@@ -39,7 +43,7 @@ interface FinanceRecord {
   description: string;
   date: string;
   client?: { name: string };
-  project?: { name: string };
+  project?: { id: string; name: string };
 }
 
 interface Project { id: string; name: string }
@@ -50,8 +54,13 @@ export default function FinancePage() {
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState({ income: 0, expense: 0 });
   const [open, setOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<FinanceRecord | null>(null);
 
-  // Form states
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
+
   const [type, setType] = useState("INCOME");
   const [projectId, setProjectId] = useState("");
 
@@ -59,7 +68,7 @@ export default function FinancePage() {
     try {
       const res = await fetch("/api/finances");
       const json = await res.json();
-      if (json.data) {
+      if (res.ok) {
         setData(json.data);
         const income = json.data
           .filter((f: any) => f.type === "INCOME")
@@ -68,9 +77,12 @@ export default function FinancePage() {
           .filter((f: any) => f.type === "EXPENSE")
           .reduce((s: number, f: any) => s + f.amount, 0);
         setSummary({ income, expense });
+      } else {
+        toast.error(json.error || "Failed to fetch finances");
       }
     } catch (error) {
       console.error(error);
+      toast.error("Failed to connect to the server");
     } finally {
       setLoading(false);
     }
@@ -80,7 +92,7 @@ export default function FinancePage() {
     try {
       const res = await fetch("/api/projects");
       const json = await res.json();
-      if (json.data) setProjects(json.data);
+      if (res.ok) setProjects(json.data);
     } catch (error) {
       console.error(error);
     }
@@ -93,6 +105,7 @@ export default function FinancePage() {
 
   const handleAddRecord = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setCreating(true);
     const formData = new FormData(e.currentTarget);
     const body = {
       amount: formData.get("amount"),
@@ -108,16 +121,70 @@ export default function FinancePage() {
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
       });
+      const json = await res.json();
       if (res.ok) {
+        toast.success("Financial record saved!");
         setOpen(false);
         fetchFinances();
+        setProjectId("");
       } else {
-        const error = await res.json();
-        alert(error.error || "Failed. Finance is restricted to ADMIN users.");
+        toast.error(json.error || "Failed. Access restricted to ADMIN users.");
       }
     } catch (error) {
       console.error(error);
-      alert("Verification failed");
+      toast.error("An error occurred");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteRecord = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this record?")) return;
+    try {
+      const res = await fetch(`/api/finances/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        toast.success("Record deleted");
+        fetchFinances();
+      } else {
+        toast.error("Failed to delete record");
+      }
+    } catch (error) {
+      toast.error("Network error");
+    }
+  };
+
+  const handleEditRecord = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editingRecord) return;
+    setCreating(true);
+    const formData = new FormData(e.currentTarget);
+    const body = {
+      amount: formData.get("amount"),
+      description: formData.get("description"),
+      date: formData.get("date"),
+      type,
+      projectId: projectId === "none" ? null : projectId,
+    };
+
+    try {
+      const res = await fetch(`/api/finances/${editingRecord.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        toast.success("Record updated!");
+        setEditOpen(false);
+        setEditingRecord(null);
+        fetchFinances();
+      } else {
+        const json = await res.json();
+        toast.error(json.error || "Failed to update record");
+      }
+    } catch (error) {
+      toast.error("Network error");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -179,7 +246,9 @@ export default function FinancePage() {
                 <Input name="date" type="date" />
               </div>
 
-              <Button type="submit" className="w-full bg-orange-500 hover:bg-orange-600 h-10">Save Financial Record</Button>
+               <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600 h-10">
+                {creating ? "Saving..." : "Save Financial Record"}
+              </Button>
             </form>
           </DialogContent>
         </Dialog>
@@ -236,20 +305,23 @@ export default function FinancePage() {
                 <th className="px-6 py-4 font-medium uppercase tracking-widest text-[10px]">Description</th>
                 <th className="px-6 py-4 font-medium uppercase tracking-widest text-[10px]">Type</th>
                 <th className="px-6 py-4 font-medium text-right uppercase tracking-widest text-[10px]">Amount</th>
+                {role === "ADMIN" && (
+                  <th className="px-6 py-4 font-medium text-right uppercase tracking-widest text-[10px]">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-slate-400">Loading transactions...</td>
+                  <td colSpan={5} className="px-6 py-10 text-center text-slate-400">Loading transactions...</td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-slate-400">No transactions found.</td>
+                  <td colSpan={5} className="px-6 py-10 text-center text-slate-400">No transactions found.</td>
                 </tr>
               ) : (
                 data.map((record) => (
-                  <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                  <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors group">
                     <td className="px-6 py-4 text-sm whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-slate-400" />
@@ -270,6 +342,23 @@ export default function FinancePage() {
                     <td className={`px-6 py-4 text-right font-bold text-lg ${record.type === "INCOME" ? "text-emerald-600" : "text-rose-600"}`}>
                       {record.type === "INCOME" ? "" : "-"}${record.amount.toLocaleString()}
                     </td>
+                    {role === "ADMIN" && (
+                        <td className="px-6 py-4 text-right">
+                            <div className="flex justify-end gap-2 transition-opacity">
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
+                                    setEditingRecord(record);
+                                    setType(record.type);
+                                    setProjectId(record.project?.id || "none");
+                                    setEditOpen(true);
+                                }}>
+                                    <Pencil className="w-4 h-4" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteRecord(record.id)}>
+                                    <Trash2 className="w-4 h-4" />
+                                </Button>
+                            </div>
+                        </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -277,6 +366,61 @@ export default function FinancePage() {
           </table>
         </div>
       </Card>
+
+      {/* Edit Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Edit Financial Record</DialogTitle>
+            </DialogHeader>
+            {editingRecord && (
+                <form onSubmit={handleEditRecord} className="space-y-4 pt-4">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Amount (USD)</label>
+                        <Input name="amount" type="number" step="0.01" defaultValue={editingRecord.amount} required />
+                    </div>
+                    
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Transaction Type</label>
+                        <Select value={type} onValueChange={setType}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="INCOME">Income / Revenue</SelectItem>
+                                <SelectItem value="EXPENSE">Expense / Cost</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Link to Project</label>
+                        <Select value={projectId} onValueChange={setProjectId}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="none">No Project Association</SelectItem>
+                                {projects.map(p => (
+                                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Description</label>
+                        <Input name="description" defaultValue={editingRecord.description} />
+                    </div>
+
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Date</label>
+                        <Input name="date" type="date" defaultValue={new Date(editingRecord.date).toISOString().split('T')[0]} />
+                    </div>
+
+                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600 h-10">
+                        {creating ? "Updating..." : "Update Financial Record"}
+                    </Button>
+                </form>
+            )}
+          </DialogContent>
+      </Dialog>
     </div>
   );
 }

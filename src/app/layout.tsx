@@ -14,6 +14,11 @@ export const metadata: Metadata = {
   description: "Organize your work efficiently and stay on track",
 };
 
+import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
+
+import { AuthProvider } from "@/components/AuthProvider";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -24,9 +29,12 @@ export default function RootLayout({
       <body
         className={`${inter.variable} antialiased`}
       >
-        <ThemeProvider>
-          <Navigation>{children}</Navigation>
-        </ThemeProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <Navigation>{children}</Navigation>
+            <ToastContainer position="top-right" autoClose={3000} />
+          </ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );

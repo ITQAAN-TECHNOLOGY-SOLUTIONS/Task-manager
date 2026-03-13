@@ -48,12 +48,22 @@ export async function POST(request: Request) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
 
+  // Only ADMIN and MANAGER can create team members
+  if (auth.user.role !== "ADMIN" && auth.user.role !== "MANAGER") {
+    return jsonError("Forbidden. You don't have permission to create team members.", 403);
+  }
+
   try {
     const body = await request.json();
     const name = body?.name?.trim();
     const email = body?.email?.trim()?.toLowerCase();
     const password = body?.password;
-    const role = body?.role ?? Role.TEAM_MEMBER;
+    let role = body?.role ?? Role.TEAM_MEMBER;
+
+    // A MANAGER cannot create an ADMIN
+    if (auth.user.role === "MANAGER" && role === Role.ADMIN) {
+      role = Role.TEAM_MEMBER; 
+    }
 
     if (!name || !email || !password) {
       return jsonError("name, email and password are required", 400);
@@ -76,6 +86,7 @@ export async function POST(request: Request) {
         email,
         password: hashedPassword,
         role,
+        emailVerified: new Date(),
       },
       select: {
         id: true,

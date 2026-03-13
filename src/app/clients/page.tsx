@@ -12,6 +12,8 @@ import {
   MapPin,
   Briefcase,
   ExternalLink,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +27,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useSession } from "next-auth/react";
+import { toast } from "react-toastify";
 
 interface Client {
   id: string;
@@ -40,14 +44,25 @@ export default function ClientsPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<Client | null>(null);
+
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
 
   const fetchClients = async () => {
     try {
       const res = await fetch(`/api/clients?q=${searchTerm}`);
       const json = await res.json();
-      if (json.data) setClients(json.data);
+      if (res.ok) {
+        setClients(json.data);
+      } else {
+        toast.error(json.error || "Failed to fetch clients");
+      }
     } catch (error) {
       console.error(error);
+      toast.error("Failed to connect to the server");
     } finally {
       setLoading(false);
     }
@@ -59,6 +74,7 @@ export default function ClientsPage() {
 
   const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setCreating(true);
     const formData = new FormData(e.currentTarget);
     const body = Object.fromEntries(formData.entries());
 
@@ -68,57 +84,108 @@ export default function ClientsPage() {
         body: JSON.stringify(body),
         headers: { "Content-Type": "application/json" },
       });
+      const json = await res.json();
       if (res.ok) {
+        toast.success("Client added successfully!");
         setOpen(false);
         fetchClients();
       } else {
-        const error = await res.json();
-        alert(error.error || "Failed to create client");
+        toast.error(json.error || "Failed to create client");
       }
     } catch (error) {
       console.error(error);
-      alert("A network error occurred");
+      toast.error("A network error occurred");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteClient = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this client? All associated projects and tasks may be affected.")) return;
+    try {
+      const res = await fetch(`/api/clients/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        toast.success("Client deleted");
+        fetchClients();
+      } else {
+        toast.error("Failed to delete client");
+      }
+    } catch (error) {
+      toast.error("Network error");
+    }
+  };
+
+  const handleEditClient = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editingClient) return;
+    setCreating(true);
+    const formData = new FormData(e.currentTarget);
+    const body = Object.fromEntries(formData.entries());
+
+    try {
+      const res = await fetch(`/api/clients/${editingClient.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        toast.success("Client updated!");
+        setEditOpen(false);
+        setEditingClient(null);
+        fetchClients();
+      } else {
+        const json = await res.json();
+        toast.error(json.error || "Failed to update client");
+      }
+    } catch (error) {
+      toast.error("Network error");
+    } finally {
+      setCreating(false);
     }
   };
 
   return (
-    <div className="p-8 max-w-[1600px] mx-auto space-y-8">
+    <div className="p-8 max-w-[1600px] mx-auto space-y-8 animate-in fade-in duration-500">
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Client Directory</h1>
           <p className="text-slate-500">Manage interactions and relationships with your clients</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 h-12 px-6 rounded-xl shadow-lg shadow-orange-500/30">
-              <Plus className="w-5 h-5" /> New Client
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add New Client Connection</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleAddClient} className="space-y-4 pt-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Full Name / Company</label>
-                <Input name="name" placeholder="John Doe or Acme Inc." required />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Email Address</label>
-                <Input name="email" type="email" placeholder="client@example.com" required />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Phone Number</label>
-                <Input name="phone" placeholder="+1 (555) 000-0000" />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Physical Address</label>
-                <Input name="address" placeholder="123 Business St, City" />
-              </div>
-              <Button type="submit" className="w-full bg-orange-500 hover:bg-orange-600">Save Client Profile</Button>
-            </form>
-          </DialogContent>
-        </Dialog>
+        {role === "ADMIN" && (
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 h-12 px-6 rounded-xl shadow-lg shadow-orange-500/30">
+                <Plus className="w-5 h-5" /> New Client
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add New Client Connection</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleAddClient} className="space-y-4 pt-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Full Name / Company</label>
+                  <Input name="name" placeholder="John Doe or Acme Inc." required />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Email Address</label>
+                  <Input name="email" type="email" placeholder="client@example.com" required />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Phone Number</label>
+                  <Input name="phone" placeholder="+1 (555) 000-0000" />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Physical Address</label>
+                  <Input name="address" placeholder="123 Business St, City" />
+                </div>
+                <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
+                  {creating ? "Saving..." : "Save Client Profile"}
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       <div className="relative max-w-md">
@@ -151,7 +218,22 @@ export default function ClientsPage() {
                   </Avatar>
                   <div>
                     <h3 className="text-xl font-bold text-slate-900 dark:text-white group-hover:text-orange-500 transition-colors uppercase tracking-tight">{client.name}</h3>
-                    <Badge variant="secondary" className="mt-1 bg-slate-100 dark:bg-slate-800 text-slate-500 h-5 px-2">Active Client</Badge>
+                    <div className="flex items-center gap-2 mt-1">
+                        <Badge variant="secondary" className="bg-slate-100 dark:bg-slate-800 text-slate-500 h-5 px-2">Active Client</Badge>
+                        {role === "ADMIN" && (
+                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <Button variant="ghost" size="icon" className="h-6 w-6 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
+                                    setEditingClient(client);
+                                    setEditOpen(true);
+                                }}>
+                                    <Pencil className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-6 w-6 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteClient(client.id)}>
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                            </div>
+                        )}
+                    </div>
                   </div>
                </div>
 
@@ -187,6 +269,38 @@ export default function ClientsPage() {
           ))
         )}
       </div>
+
+      {/* Edit Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Edit Client Profile</DialogTitle>
+            </DialogHeader>
+            {editingClient && (
+                <form onSubmit={handleEditClient} className="space-y-4 pt-4">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Full Name / Company</label>
+                        <Input name="name" defaultValue={editingClient.name} required />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Email Address</label>
+                        <Input name="email" type="email" defaultValue={editingClient.email} required />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Phone Number</label>
+                        <Input name="phone" defaultValue={editingClient.phone || ""} />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Physical Address</label>
+                        <Input name="address" defaultValue={editingClient.address || ""} />
+                    </div>
+                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
+                        {creating ? "Updating..." : "Update Client Profile"}
+                    </Button>
+                </form>
+            )}
+          </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,13 +1,31 @@
 import { Priority, Status } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireAuth } from "@/lib/api";
+import { subDays, subMonths, subYears } from "date-fns";
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
 
   try {
+    const { searchParams } = new URL(request.url);
+    const timeframe = searchParams.get("timeframe") || "YEARLY";
+
+    let dateFilter = {};
+    const now = new Date();
+    if (timeframe === "WEEKLY") {
+      dateFilter = { gte: subDays(now, 7) };
+    } else if (timeframe === "MONTHLY") {
+      dateFilter = { gte: subMonths(now, 1) };
+    } else if (timeframe === "YEARLY") {
+      dateFilter = { gte: subYears(now, 1) };
+    }
+
+    const projectWhere = Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {};
+    const financeWhere = Object.keys(dateFilter).length > 0 ? { date: dateFilter } : {};
+
     const projects = await db.project.findMany({
+      where: projectWhere,
       include: {
         tasks: {
           select: {
@@ -55,7 +73,9 @@ export async function GET() {
       })
       .sort((a, b) => b.progress - a.progress);
 
-    const finances = await db.finance.findMany();
+    const finances = await db.finance.findMany({
+      where: financeWhere,
+    });
     const totalIncome = finances
       .filter((f) => f.type === "INCOME")
       .reduce((sum, f) => sum + f.amount, 0);
