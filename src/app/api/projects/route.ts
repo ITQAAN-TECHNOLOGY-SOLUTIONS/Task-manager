@@ -1,0 +1,101 @@
+import { db } from "@/lib/db";
+import { jsonError, jsonOk, requireAuth } from "@/lib/api";
+
+export async function GET(request: Request) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const q = searchParams.get("q")?.trim();
+    const status = searchParams.get("status")?.trim();
+    const clientId = searchParams.get("clientId")?.trim();
+
+    const projects = await db.project.findMany({
+      where: {
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q } },
+                { description: { contains: q } },
+              ],
+            }
+          : {}),
+        ...(status ? { status } : {}),
+        ...(clientId ? { clientId } : {}),
+      },
+      include: {
+        client: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+        _count: {
+          select: {
+            tasks: true,
+          },
+        },
+      },
+    });
+
+    return jsonOk({ data: projects });
+  } catch (error) {
+    console.error("GET /api/projects error", error);
+    return jsonError("Failed to fetch projects", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const body = await request.json();
+    const name = body?.name?.trim();
+    const description = body?.description?.trim();
+    const status = body?.status?.trim() || "Active";
+    const clientId = body?.clientId?.trim() || null;
+    const budget = parseFloat(body?.budget) || 0;
+
+    if (!name) {
+      return jsonError("name is required", 400);
+    }
+
+    if (clientId) {
+      const client = await db.client.findUnique({
+        where: { id: clientId },
+        select: { id: true },
+      });
+
+      if (!client) {
+        return jsonError("Invalid clientId", 400);
+      }
+    }
+
+    const project = await db.project.create({
+      data: {
+        name,
+        description,
+        status,
+        budget,
+        clientId: clientId,
+      },
+      include: {
+        client: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    return jsonOk({ data: project }, 201);
+  } catch (error) {
+    console.error("POST /api/projects error", error);
+    return jsonError("Failed to create project", 500);
+  }
+}

@@ -1,0 +1,238 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  BarChart3,
+  PieChart as PieChartIcon,
+  TrendingUp,
+  Briefcase,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  FileBarChart,
+} from "lucide-react";
+import { Card } from "@/components/ui/card";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+  PieChart,
+  Pie,
+} from "recharts";
+
+interface ReportSummary {
+  totalProjects: number;
+  totalTasks: number;
+  statusBreakdown: Record<string, number>;
+  priorityBreakdown: Record<string, number>;
+  projectPerformance: Array<{
+    id: string;
+    name: string;
+    totalTasks: number;
+    completedTasks: number;
+    progress: number;
+  }>;
+  finance: {
+    totalIncome: number;
+    totalExpense: number;
+    netProfit: number;
+  };
+}
+
+const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444"];
+
+export default function ReportsPage() {
+  const [data, setData] = useState<ReportSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/report/summary")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.data) setData(json.data);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div className="p-10 text-center">Loading Report...</div>;
+  if (!data) return <div className="p-10 text-center">No report data available.</div>;
+
+  const statusData = Object.entries(data.statusBreakdown).map(([name, value]) => ({ name, value }));
+  const priorityData = Object.entries(data.priorityBreakdown).map(([name, value]) => ({ name, value }));
+
+  return (
+    <div className="p-8 max-w-[1600px] mx-auto space-y-8">
+      <div>
+        <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Internal Reports</h1>
+        <p className="text-slate-500">Comprehensive overview of projects, tasks, and finances</p>
+      </div>
+
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <Card className="p-6 bg-blue-50 dark:bg-blue-900/10 border-blue-100 dark:border-blue-900/30">
+          <div className="flex items-center gap-4">
+            <div className="p-3 bg-blue-500 text-white rounded-xl shadow-lg shadow-blue-500/30">
+              <Briefcase className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm text-slate-500">Total Projects</p>
+              <h3 className="text-2xl font-bold">{data.totalProjects}</h3>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-6 bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-900/30">
+          <div className="flex items-center gap-4">
+            <div className="p-3 bg-emerald-500 text-white rounded-xl shadow-lg shadow-emerald-500/30">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm text-slate-500">Tasks Completed</p>
+              <h3 className="text-2xl font-bold">{data.statusBreakdown["COMPLETED"] || 0}</h3>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-6 bg-orange-50 dark:bg-orange-900/10 border-orange-100 dark:border-orange-900/30">
+          <div className="flex items-center gap-4">
+            <div className="p-3 bg-orange-500 text-white rounded-xl shadow-lg shadow-orange-500/30">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm text-slate-500">Net Profit</p>
+              <h3 className="text-2xl font-bold">${data.finance.netProfit.toLocaleString()}</h3>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-6 bg-purple-50 dark:bg-purple-900/10 border-purple-100 dark:border-purple-900/30">
+          <div className="flex items-center gap-4">
+            <div className="p-3 bg-purple-500 text-white rounded-xl shadow-lg shadow-purple-500/30">
+              <FileBarChart className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm text-slate-500">Pending Tasks</p>
+              <h3 className="text-2xl font-bold">{data.statusBreakdown["PENDING"] || 0}</h3>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <Card className="p-8 border-slate-200 dark:border-slate-800">
+          <h3 className="text-xl font-bold mb-8 flex items-center gap-2">
+            <PieChartIcon className="w-5 h-5 text-orange-500" /> Task Status Distribution
+          </h3>
+          <div className="h-[300px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={statusData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={60}
+                  outerRadius={100}
+                  paddingAngle={5}
+                  dataKey="value"
+                >
+                  {statusData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex justify-center gap-6 mt-4">
+            {statusData.map((entry, index) => (
+              <div key={entry.name} className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+                <span className="text-xs font-medium text-slate-500 uppercase">{entry.name}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-8 border-slate-200 dark:border-slate-800">
+          <h3 className="text-xl font-bold mb-8 flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-blue-500" /> Project Performance (Progress %)
+          </h3>
+          <div className="h-[350px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.projectPerformance} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} strokeOpacity={0.1} />
+                <XAxis type="number" domain={[0, 100]} hide />
+                <YAxis dataKey="name" type="category" width={100} axisLine={false} tickLine={false} />
+                <Tooltip cursor={{ fill: "transparent" }} />
+                <Bar dataKey="progress" radius={[0, 4, 4, 0]} barSize={20}>
+                  {data.projectPerformance.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.progress > 70 ? "#10b981" : entry.progress > 30 ? "#3b82f6" : "#f59e0b"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
+
+      {/* Performance Table */}
+      <Card className="p-0 border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="p-6 border-b border-slate-100 dark:border-slate-800">
+          <h3 className="text-xl font-bold">Deep Dive: Project Efficiency</h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 text-sm">
+              <tr>
+                <th className="px-6 py-4">Project Name</th>
+                <th className="px-6 py-4">Completion</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4 text-right">Tasks</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {data.projectPerformance.map((project) => (
+                <tr key={project.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                  <td className="px-6 py-4 font-bold">{project.name}</td>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-blue-500 rounded-full"
+                          style={{ width: `${project.progress}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-bold w-8">{project.progress}%</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-2">
+                      {project.progress === 100 ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                      ) : project.progress === 0 ? (
+                        <Clock className="w-4 h-4 text-slate-400" />
+                      ) : (
+                        <TrendingUp className="w-4 h-4 text-blue-500" />
+                      )}
+                      <span className="text-sm">{project.progress === 100 ? "Completed" : project.progress > 0 ? "In Progress" : "Starting"}</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 text-right text-sm font-medium">
+                    {project.completedTasks} / {project.totalTasks}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}

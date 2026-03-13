@@ -1,0 +1,93 @@
+import bcrypt from "bcrypt";
+import { Role } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { isEnumValue, jsonError, jsonOk, requireAuth } from "@/lib/api";
+
+export async function GET(request: Request) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const { searchParams } = new URL(request.url);
+    const q = searchParams.get("q")?.trim();
+    const role = searchParams.get("role")?.trim();
+
+    const users = await db.user.findMany({
+      where: {
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q } },
+                { email: { contains: q } },
+              ],
+            }
+          : {}),
+        ...(role && isEnumValue(Role, role) ? { role } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        _count: {
+          select: {
+            tasks: true,
+          },
+        },
+      },
+    });
+
+    return jsonOk({ data: users });
+  } catch (error) {
+    console.error("GET /api/team error", error);
+    return jsonError("Failed to fetch team", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const body = await request.json();
+    const name = body?.name?.trim();
+    const email = body?.email?.trim()?.toLowerCase();
+    const password = body?.password;
+    const role = body?.role ?? Role.TEAM_MEMBER;
+
+    if (!name || !email || !password) {
+      return jsonError("name, email and password are required", 400);
+    }
+
+    if (!isEnumValue(Role, role)) {
+      return jsonError("Invalid role value", 400);
+    }
+
+    const existingUser = await db.user.findUnique({ where: { email } });
+    if (existingUser) {
+      return jsonError("Email already exists", 409);
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const user = await db.user.create({
+      data: {
+        name,
+        email,
+        password: hashedPassword,
+        role,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+      },
+    });
+
+    return jsonOk({ data: user }, 201);
+  } catch (error) {
+    console.error("POST /api/team error", error);
+    return jsonError("Failed to create team member", 500);
+  }
+}

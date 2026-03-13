@@ -1,65 +1,165 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
+import {
+  MoreHorizontal,
+  Plus,
+  ArrowUpRight,
+  Play,
+  Pause,
+  StopCircle,
+  ClipboardList,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+} from "recharts";
+
+interface Summary {
+  totalProjects: number;
+  totalTasks: number;
+  statusBreakdown: Record<string, number>;
+  finance: {
+    totalIncome: number;
+    totalExpense: number;
+    netProfit: number;
+  };
+}
+
+export default function Dashboard() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/report/summary")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.data) setSummary(json.data);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const projectProgressData = [
+    { name: "Completed", value: summary?.statusBreakdown["COMPLETED"] || 0 },
+    { name: "Pending", value: (summary?.totalTasks || 0) - (summary?.statusBreakdown["COMPLETED"] || 0) },
+  ];
+
+  const COLORS = ["#f97316", "#e2e8f0"];
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <div className="flex items-center justify-between mb-4">
+        <h1 className="text-3xl font-bold text-slate-900 dark:text-white">General Overview</h1>
+      </div>
+
+      {/* Top Stats Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+          <div className="flex justify-between items-start mb-4">
+            <div className={`p-3 rounded-2xl bg-blue-50 dark:bg-blue-900/20`}>
+              <ClipboardList className={`w-6 h-6 text-blue-600`} />
+            </div>
+          </div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Tasks</p>
+          <h3 className="text-3xl font-bold">{summary?.totalTasks || 0}</h3>
+        </Card>
+
+        <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+          <div className="flex justify-between items-start mb-4">
+            <div className={`p-3 rounded-2xl bg-orange-50 dark:bg-orange-900/20`}>
+              <Clock className={`w-6 h-6 text-orange-600`} />
+            </div>
+          </div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Projects</p>
+          <h3 className="text-3xl font-bold">{summary?.totalProjects || 0}</h3>
+        </Card>
+
+        <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+          <div className="flex justify-between items-start mb-4">
+            <div className={`p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20`}>
+              <CheckCircle2 className={`w-6 h-6 text-emerald-600`} />
+            </div>
+          </div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Completed Tasks</p>
+          <h3 className="text-3xl font-bold">{summary?.statusBreakdown["COMPLETED"] || 0}</h3>
+        </Card>
+
+        <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
+          <div className="flex justify-between items-start mb-4">
+            <div className={`p-3 rounded-2xl bg-rose-50 dark:bg-rose-900/20`}>
+              <ArrowUpRight className={`w-6 h-6 text-rose-600`} />
+            </div>
+          </div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Net Profit</p>
+          <h3 className="text-3xl font-bold text-rose-600">${summary?.finance.netProfit.toLocaleString() || 0}</h3>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="p-8 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 flex flex-col items-center justify-center relative">
+            <h3 className="font-bold text-lg text-slate-900 dark:text-white absolute top-6 left-8">Project Completion</h3>
+            <div className="h-[250px] w-full relative mt-8 flex items-center justify-center">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={projectProgressData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={70}
+                    outerRadius={90}
+                    startAngle={90}
+                    endAngle={-270}
+                    dataKey="value"
+                    paddingAngle={5}
+                    cornerRadius={10}
+                  >
+                    {projectProgressData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-4xl font-bold text-slate-900 dark:text-white">
+                    {summary ? Math.round((summary.statusBreakdown["COMPLETED"] / summary.totalTasks) * 100) || 0 : 0}%
+                </span>
+                <span className="text-xs text-slate-500">Global Progress</span>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="p-8 border-none shadow-sm rounded-3xl bg-gradient-to-br from-slate-900 to-black text-white overflow-hidden relative">
+              <div className="relative z-10">
+                <h3 className="text-2xl font-bold mb-2">Ready to expand?</h3>
+                <p className="text-slate-400 mb-8 max-w-xs">Create new teams and assign managers to streamline your workflow.</p>
+                <div className="flex gap-4">
+                    <Button className="bg-orange-500 hover:bg-orange-600 text-white rounded-xl h-12 px-8">Quick Action</Button>
+                    <Button variant="outline" className="border-slate-700 text-white hover:bg-slate-800 rounded-xl h-12 px-8">View Reports</Button>
+                </div>
+              </div>
+              <div className="absolute right-[-20px] bottom-[-20px] opacity-10">
+                <Users className="w-64 h-64" />
+              </div>
+          </Card>
+      </div>
     </div>
   );
 }

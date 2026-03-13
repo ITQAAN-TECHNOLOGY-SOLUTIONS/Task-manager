@@ -1,0 +1,151 @@
+import { Priority, Status } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { isEnumValue, jsonError, jsonOk, requireAuth } from "@/lib/api";
+
+type RouteContext = {
+  params: Promise<{ id: string }>;
+};
+
+function parseDate(value: unknown) {
+  if (!value) return null;
+  const date = new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export async function GET(_request: Request, context: RouteContext) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const { id } = await context.params;
+
+    const task = await db.task.findUnique({
+      where: { id },
+      include: {
+        project: true,
+        assignee: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+          },
+        },
+      },
+    });
+
+    if (!task) return jsonError("Task not found", 404);
+
+    return jsonOk({ data: task });
+  } catch (error) {
+    console.error("GET /api/tasks/[id] error", error);
+    return jsonError("Failed to fetch task", 500);
+  }
+}
+
+export async function PATCH(request: Request, context: RouteContext) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+
+    if (body?.priority && !isEnumValue(Priority, body.priority)) {
+      return jsonError("Invalid priority value", 400);
+    }
+
+    if (body?.status && !isEnumValue(Status, body.status)) {
+      return jsonError("Invalid status value", 400);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "projectId") && body.projectId) {
+      const project = await db.project.findUnique({
+        where: { id: String(body.projectId) },
+        select: { id: true },
+      });
+
+      if (!project) return jsonError("Invalid projectId", 400);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "assigneeId") && body.assigneeId) {
+      const assignee = await db.user.findUnique({
+        where: { id: String(body.assigneeId) },
+        select: { id: true },
+      });
+
+      if (!assignee) return jsonError("Invalid assigneeId", 400);
+    }
+
+    const data: {
+      title?: string;
+      description?: string | null;
+      priority?: (typeof Priority)[keyof typeof Priority];
+      status?: (typeof Status)[keyof typeof Status];
+      dueDate?: Date | null;
+      projectId?: string;
+      assigneeId?: string | null;
+    } = {};
+
+    if (body?.title) data.title = String(body.title).trim();
+    if (Object.prototype.hasOwnProperty.call(body, "description")) {
+      data.description = body.description ? String(body.description).trim() : null;
+    }
+    if (body?.priority) data.priority = body.priority;
+    if (body?.status) data.status = body.status;
+
+    if (Object.prototype.hasOwnProperty.call(body, "dueDate")) {
+      if (!body.dueDate) {
+        data.dueDate = null;
+      } else {
+        const dueDate = parseDate(body.dueDate);
+        if (!dueDate) return jsonError("Invalid dueDate", 400);
+        data.dueDate = dueDate;
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "projectId") && body.projectId) {
+      data.projectId = String(body.projectId);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "assigneeId")) {
+      data.assigneeId = body.assigneeId ? String(body.assigneeId) : null;
+    }
+
+    const updated = await db.task.update({
+      where: { id },
+      data,
+      include: {
+        project: true,
+        assignee: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+          },
+        },
+      },
+    });
+
+    return jsonOk({ data: updated });
+  } catch (error) {
+    console.error("PATCH /api/tasks/[id] error", error);
+    return jsonError("Failed to update task", 500);
+  }
+}
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    const { id } = await context.params;
+    await db.task.delete({ where: { id } });
+
+    return jsonOk({ success: true });
+  } catch (error) {
+    console.error("DELETE /api/tasks/[id] error", error);
+    return jsonError("Failed to delete task", 500);
+  }
+}
