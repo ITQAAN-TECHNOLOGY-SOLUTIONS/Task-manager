@@ -13,11 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sidebar } from "@/components/Sidebar";
 import { NotificationBell } from "@/components/NotificationBell";
+import { useTheme } from "@/components/ThemeProvider";
 
 export default function Navigation({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
+  const { t } = useTheme();
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -83,10 +85,10 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
 
             {/* Global Search */}
             <div className="relative hidden sm:block group">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-lime-500 transition-colors" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-primary transition-colors" />
               <Input
-                placeholder="Search tasks, projects..."
-                className="pl-10 w-64 lg:w-96 bg-slate-100/50 dark:bg-slate-800/50 border-0 focus-visible:ring-2 focus-visible:ring-lime-500/50 transition-all"
+                placeholder={t("search_placeholder")}
+                className="pl-10 w-64 lg:w-96 bg-slate-100/50 dark:bg-slate-800/50 border-0 focus-visible:ring-2 focus-visible:ring-primary/50 transition-all"
               />
             </div>
           </div>
@@ -104,8 +106,8 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 p-4 sm:p-6 lg:p-8">
-           <div className="max-w-7xl mx-auto w-full">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 p-4 sm:p-6 lg:p-10">
+           <div className="max-w-[1600px] w-full">
             {children}
            </div>
         </main>

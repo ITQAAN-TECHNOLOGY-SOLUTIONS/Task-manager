@@ -35,6 +35,8 @@ model User {
   email          String    @unique
   password       String
   role           Role      @default(TEAM_MEMBER)
+  phoneNumber    String?
+  bio            String?   @db.Text
   emailVerified  DateTime?
   verificationToken String?
   teamId         String?

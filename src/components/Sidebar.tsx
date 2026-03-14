@@ -23,18 +23,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/ThemeProvider";
-
-const navItems = [
-  { name: "Dashboard", href: "/", icon: LayoutDashboard },
-  { name: "Projects", href: "/projects", icon: FolderKanban },
-  { name: "Tasks", href: "/tasks", icon: ClipboardList },
-  { name: "Team", href: "/team", icon: Users },
-  { name: "Clients", href: "/clients", icon: Users },
-  { name: "Finance", href: "/finance", icon: Wallet },
-  { name: "Messages", href: "/message", icon: MessageSquare },
-  { name: "Reports", href: "/report", icon: BarChart2 },
-  { name: "Settings", href: "/settings", icon: Settings },
-];
+import { signOut, useSession } from "next-auth/react";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -43,11 +32,9 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
-import { signOut, useSession } from "next-auth/react";
-
 export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, t } = useTheme();
   const { data: session } = useSession();
   const role = (session?.user as any)?.role;
 
@@ -55,16 +42,20 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
     await signOut({ callbackUrl: "/login" });
   };
 
+  const navItems = [
+    { name: t("dashboard"), href: "/", icon: LayoutDashboard, roles: ["ADMIN", "MANAGER"] },
+    { name: t("projects"), href: "/projects", icon: FolderKanban, roles: ["ADMIN", "MANAGER"] },
+    { name: t("tasks"), href: "/tasks", icon: ClipboardList, roles: ["ADMIN", "MANAGER", "TEAM_MEMBER"] },
+    { name: t("team"), href: "/team", icon: Users, roles: ["ADMIN", "MANAGER"] },
+    { name: t("clients"), href: "/clients", icon: Users, roles: ["ADMIN"] },
+    { name: t("finance"), href: "/finance", icon: Wallet, roles: ["ADMIN"] },
+    { name: t("messages"), href: "/message", icon: MessageSquare, roles: ["ADMIN", "MANAGER"] },
+    { name: t("reports"), href: "/reports", icon: BarChart2, roles: ["ADMIN", "MANAGER"] },
+    { name: t("settings"), href: "/settings", icon: Settings, roles: ["ADMIN", "MANAGER", "TEAM_MEMBER"] },
+  ];
+
   const filteredNavItems = navItems.filter((item) => {
-    if (role === "ADMIN") return true;
-    if (role === "MANAGER") {
-      return ["Dashboard", "Tasks", "Team", "Settings"].includes(item.name);
-    }
-    if (role === "TEAM_MEMBER") {
-      // Team member can only see Tasks
-      return ["Tasks"].includes(item.name);
-    }
-    return false;
+    return item.roles.includes(role || "");
   });
 
   return (
@@ -77,16 +68,16 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
       <div className="h-20 flex items-center px-6 mb-2">
         <Link href="/" className="flex items-center gap-3 overflow-hidden" onClick={onCloseMobile}>
           <div className="flex-shrink-0">
-            <Hexagon className="w-8 h-8 text-orange-500 fill-orange-500" />
+            <Hexagon className="w-8 h-8 text-primary fill-primary" />
           </div>
           {(!collapsed || isMobile) && (
             <motion.span
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="font-bold text-2xl text-slate-900 dark:text-white whitespace-nowrap"
+              className="font-black text-2xl text-slate-900 dark:text-white whitespace-nowrap tracking-tighter"
             >
-             TASKLY
+             TASK<span className="text-primary">LY</span>
             </motion.span>
           )}
         </Link>
@@ -104,13 +95,13 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
                 title={collapsed && !isMobile ? item.name : ""}
                 className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200 group ${
                   isActive
-                    ? "bg-orange-500 text-white shadow-lg shadow-orange-500/30"
-                    : "text-slate-500 dark:text-slate-400 hover:bg-orange-50 dark:hover:bg-slate-800 hover:text-orange-600 dark:hover:text-orange-400"
+                    ? "bg-primary text-white shadow-lg shadow-primary/30 font-bold"
+                    : "text-slate-500 dark:text-slate-400 hover:bg-primary/5 hover:text-primary"
                 }`}
               >
                 <Icon
                   className={`w-5 h-5 flex-shrink-0 ${
-                    isActive ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-orange-600 dark:group-hover:text-orange-400"
+                    isActive ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-primary"
                   }`}
                 />
                 {(!collapsed || isMobile) && (
@@ -127,18 +118,18 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
         {/* Logout */}
         <button 
           onClick={handleLogout}
-          className="flex items-center gap-3 text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors w-full px-4"
+          className="flex items-center gap-3 text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors w-full px-4 rounded-xl py-2"
         >
           <LogOut className="w-5 h-5" />
-          {(!collapsed || isMobile) && <span className="font-medium">Logout</span>}
+          {(!collapsed || isMobile) && <span className="font-bold">{t("logout")}</span>}
         </button>
 
          {/* Theme Toggle (Mini) */}
          {(!collapsed || isMobile) && (
-            <div className="mt-4 flex items-center justify-between px-4 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                 <span className="text-xs text-slate-500">Theme</span>
+            <div className="mt-4 flex items-center justify-between px-4 py-2 bg-slate-50 dark:bg-slate-800 rounded-2xl">
+                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{t("appearance")}</span>
                  <button onClick={toggleTheme} className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
-                     {theme === 'dark' ? <Moon className="w-4 h-4 text-slate-400"/> : <Sun className="w-4 h-4 text-orange-400"/>}
+                     {theme === 'dark' ? <Moon className="w-4 h-4 text-slate-400"/> : <Sun className="w-4 h-4 text-primary"/>}
                  </button>
             </div>
          )}
@@ -148,7 +139,7 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
       {!isMobile && (
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="absolute -right-3 top-10 w-6 h-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full flex items-center justify-center text-slate-400 hover:text-orange-500 transition-colors z-50 focus:outline-none shadow-sm"
+          className="absolute -right-3 top-10 w-6 h-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full flex items-center justify-center text-slate-400 hover:text-primary transition-colors z-50 focus:outline-none shadow-sm"
         >
           {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
         </button>

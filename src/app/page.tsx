@@ -29,11 +29,10 @@ import {
   PieChart,
   Pie,
   Cell,
-  AreaChart,
-  Area,
 } from "recharts";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { useTheme } from "@/components/ThemeProvider";
 
 interface Summary {
   totalProjects: number;
@@ -48,6 +47,7 @@ interface Summary {
 
 export default function Dashboard() {
   const { data: session } = useSession();
+  const { t, primaryColor, language } = useTheme();
   const router = useRouter();
   const role = (session?.user as any)?.role;
   const userName = session?.user?.name || "Admin";
@@ -76,7 +76,7 @@ export default function Dashboard() {
     { name: "Pending", value: (summary?.totalTasks || 0) - (summary?.statusBreakdown["COMPLETED"] || 0) },
   ];
 
-  const PIE_COLORS = ["#f97316", "rgba(249, 115, 22, 0.1)"];
+  const PIE_COLORS = [primaryColor || "#f97316", "rgba(100, 116, 139, 0.1)"];
 
   const financeData = [
     { name: "Income", value: summary?.finance.totalIncome || 0, color: "#10b981" },
@@ -86,7 +86,7 @@ export default function Dashboard() {
   if (loading) {
     return (
       <div className="h-[80vh] flex flex-col items-center justify-center space-y-4">
-        <div className="w-12 h-12 border-4 border-orange-500 border-t-transparent rounded-full animate-spin"></div>
+        <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
         <p className="text-slate-500 font-medium animate-pulse">Loading overview...</p>
       </div>
     );
@@ -98,22 +98,22 @@ export default function Dashboard() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Dashboard <span className="text-orange-500">Overview</span>
+            {language === 'so' ? 'Dashboard-ka' : 'Dashboard'} <span className="text-primary">{language === 'so' ? 'Guudmarka' : 'Overview'}</span>
           </h1>
           <div className="flex items-center gap-2 mt-2 text-slate-500 dark:text-slate-400">
             <Calendar className="w-4 h-4" />
             <span className="text-sm font-medium">
-              {new Date().toLocaleDateString("en-US", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              {new Date().toLocaleDateString(language === 'so' ? "so-SO" : "en-US", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
             </span>
           </div>
         </div>
         
         <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
-          <Avatar className="h-10 w-10 ring-2 ring-orange-500/20">
-            <AvatarFallback className="bg-orange-500 text-white font-bold">{userName[0]}</AvatarFallback>
+          <Avatar className="h-10 w-10 ring-2 ring-primary/20">
+            <AvatarFallback className="bg-primary text-white font-bold">{userName[0]}</AvatarFallback>
           </Avatar>
           <div className="pr-4">
-            <p className="text-xs text-slate-400 font-medium">Welcome back,</p>
+            <p className="text-xs text-slate-400 font-medium">{t("welcome_back")},</p>
             <p className="text-sm font-bold text-slate-900 dark:text-white leading-none">{userName}</p>
           </div>
         </div>
@@ -123,7 +123,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {[
           { 
-            label: "Total Tasks", 
+            label: t("total_tasks"), 
             value: summary?.totalTasks || 0, 
             icon: ClipboardList, 
             color: "blue",
@@ -131,7 +131,7 @@ export default function Dashboard() {
             trendUp: true 
           },
           { 
-            label: "Total Projects", 
+            label: t("total_projects"), 
             value: summary?.totalProjects || 0, 
             icon: Briefcase, 
             color: "orange",
@@ -139,7 +139,7 @@ export default function Dashboard() {
             trendUp: true 
           },
           { 
-            label: "Completed", 
+            label: t("completed"), 
             value: summary?.statusBreakdown["COMPLETED"] || 0, 
             icon: CheckCircle2, 
             color: "emerald",
@@ -147,7 +147,7 @@ export default function Dashboard() {
             trendUp: true 
           },
           { 
-            label: "Net Profit", 
+            label: t("net_profit"), 
             value: `$${summary?.finance.netProfit.toLocaleString() || 0}`, 
             icon: Wallet, 
             color: "rose",
@@ -163,7 +163,7 @@ export default function Dashboard() {
           >
             <Card className="relative p-6 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] overflow-hidden group hover:scale-[1.02] transition-transform">
               <div className="relative z-10">
-                <div className={`w-12 h-12 rounded-2xl mb-4 flex items-center justify-center bg-${stat.color}-50 dark:bg-${stat.color}-500/10 transition-colors group-hover:bg-orange-500 group-hover:text-white`}>
+                <div className={`w-12 h-12 rounded-2xl mb-4 flex items-center justify-center bg-${stat.color}-50 dark:bg-${stat.color}-500/10 transition-colors group-hover:bg-primary group-hover:text-white`}>
                   <stat.icon className={`w-6 h-6 text-${stat.color}-500 transition-colors group-hover:text-white`} />
                 </div>
                 <div className="space-y-1">
@@ -178,7 +178,7 @@ export default function Dashboard() {
                 </div>
               </div>
               {/* Abstract decorative shape */}
-              <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-orange-500/5 rounded-full blur-2xl group-hover:bg-orange-500/10 transition-colors" />
+              <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-primary/5 rounded-full blur-2xl group-hover:bg-primary/10 transition-colors" />
             </Card>
           </motion.div>
         ))}
@@ -189,9 +189,9 @@ export default function Dashboard() {
         {/* Task Completion Pie */}
         <Card className="p-8 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] lg:col-span-1 flex flex-col items-center justify-center min-h-[400px]">
           <div className="w-full flex justify-between items-center mb-10">
-            <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">Task Progress</h3>
-            <div className="p-2 bg-orange-50 dark:bg-orange-500/10 rounded-xl">
-              <Zap className="w-5 h-5 text-orange-500 fill-orange-500" />
+            <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">{t("task_progress")}</h3>
+            <div className="p-2 bg-primary/10 rounded-xl">
+              <Zap className="w-5 h-5 text-primary fill-primary" />
             </div>
           </div>
           
@@ -225,11 +225,11 @@ export default function Dashboard() {
           </div>
           <div className="w-full mt-4 flex justify-center gap-6">
              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-orange-500" />
-                <span className="text-xs font-bold text-slate-500">Done</span>
+                <div className="w-3 h-3 rounded-full bg-primary" />
+                <span className="text-xs font-bold text-slate-500">{t("completed")}</span>
              </div>
              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-orange-500/20" />
+                <div className="w-3 h-3 rounded-full bg-slate-200 dark:bg-slate-800" />
                 <span className="text-xs font-bold text-slate-500">Pending</span>
              </div>
           </div>
@@ -239,7 +239,7 @@ export default function Dashboard() {
         <Card className="p-8 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] lg:col-span-2">
           <div className="flex justify-between items-center mb-8">
             <div>
-              <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">Financial Overview</h3>
+              <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">{t("financial_overview")}</h3>
               <p className="text-xs text-slate-400 font-medium">Monthly revenue and expenses</p>
             </div>
             <div className="flex gap-2">
@@ -271,7 +271,7 @@ export default function Dashboard() {
                   tickFormatter={(val) => `$${val}`}
                 />
                 <Tooltip 
-                  cursor={{ fill: 'rgba(249, 115, 22, 0.05)' }}
+                  cursor={{ fill: 'rgba(var(--primary-rgb), 0.05)' }}
                   contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', fontWeight: 800 }}
                 />
                 <Bar 
@@ -290,16 +290,16 @@ export default function Dashboard() {
       </div>
 
       {/* Footer Banner */}
-      <Card className="p-10 border-none shadow-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white rounded-[3rem] overflow-hidden relative group">
+      <Card className="p-10 border-none shadow-2xl bg-primary text-white rounded-[3rem] overflow-hidden relative group">
           <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-8">
             <div className="text-center md:text-left">
-              <h3 className="text-4xl font-black mb-3 leading-tight">Grow Your Workflow <br/> and Team Today.</h3>
-              <p className="text-orange-100 mb-8 max-w-sm font-medium">Automate your tasks, track finances, and lead your team to success with Taskora's advanced management tools.</p>
+              <h3 className="text-4xl font-black mb-3 leading-tight">{language === 'so' ? 'Kobci Shaqadaada' : 'Grow Your Workflow'} <br/> {language === 'so' ? 'iyo Kooxdaada maanta.' : 'and Team Today.'}</h3>
+              <p className="text-white/80 mb-8 max-w-sm font-medium">Automate your tasks, track finances, and lead your team to success with our advanced management tools.</p>
               <div className="flex flex-wrap justify-center md:justify-start gap-4">
-                  <Button className="bg-white text-orange-600 hover:bg-orange-50 font-black rounded-2xl h-14 px-10 shadow-xl shadow-black/10 transition-transform hover:scale-105 active:scale-95">Get Started</Button>
+                  <Button className="bg-white text-primary hover:bg-orange-50 font-black rounded-2xl h-14 px-10 shadow-xl shadow-black/10 transition-transform hover:scale-105 active:scale-95">Get Started</Button>
                   <Button variant="ghost" className="text-white hover:bg-white/10 font-bold rounded-2xl h-14 px-8 flex items-center gap-2">
                     <Zap className="w-5 h-5 fill-white" />
-                    System Guide
+                    {t("system_guide")}
                   </Button>
               </div>
             </div>
