@@ -8,12 +8,11 @@ import {
   Menu,
   X,
   Search,
-  Bell,
-  Settings,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sidebar } from "@/components/Sidebar";
+import { NotificationBell } from "@/components/NotificationBell";
 
 export default function Navigation({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -100,10 +99,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
              </div>
 
             {/* Notifications */}
-            <Button variant="ghost" size="icon" className="relative rounded-full text-slate-500 hover:text-slate-900 dark:hover:text-white">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-rose-500 rounded-full border-2 border-white dark:border-slate-900 shadow-sm" />
-            </Button>
+            <NotificationBell />
           </div>
         </header>
 

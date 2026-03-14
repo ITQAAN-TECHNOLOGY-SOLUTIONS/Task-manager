@@ -3,26 +3,24 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
-  MoreHorizontal,
-  Plus,
   ArrowUpRight,
-  Play,
-  Pause,
-  StopCircle,
+  TrendingUp,
+  TrendingDown,
   ClipboardList,
   Clock,
   CheckCircle2,
-  AlertCircle,
   Users,
+  Wallet,
+  Calendar,
+  Zap,
+  Briefcase,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import {
-  LineChart,
-  Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -31,7 +29,11 @@ import {
   PieChart,
   Pie,
   Cell,
+  AreaChart,
+  Area,
 } from "recharts";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 
 interface Summary {
   totalProjects: number;
@@ -44,142 +46,273 @@ interface Summary {
   };
 }
 
-  import { useSession } from "next-auth/react";
-  import { useRouter } from "next/navigation";
+export default function Dashboard() {
+  const { data: session } = useSession();
+  const router = useRouter();
+  const role = (session?.user as any)?.role;
+  const userName = session?.user?.name || "Admin";
+  
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  export default function Dashboard() {
-    const { data: session } = useSession();
-    const router = useRouter();
-    const role = (session?.user as any)?.role;
-    
-    const [summary, setSummary] = useState<Summary | null>(null);
-    const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (role === 'TEAM_MEMBER') {
+      router.push('/tasks');
+      return;
+    }
 
-    useEffect(() => {
-      // If team member, they shouldn't really be here based on sidebar, 
-      // but let's redirect them to tasks as it's their main page.
-      if (role === 'TEAM_MEMBER') {
-          router.push('/tasks');
-          return;
-      }
+    fetch("/api/report/summary")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.data) setSummary(json.data);
+      })
+      .finally(() => setLoading(false));
+  }, [role, router]);
 
-      fetch("/api/report/summary")
-        .then((res) => res.json())
-        .then((json) => {
-          if (json.data) setSummary(json.data);
-        })
-        .finally(() => setLoading(false));
-    }, [role, router]);
+  if (role === 'TEAM_MEMBER') return null;
 
-    if (role === 'TEAM_MEMBER') return null; // Avoid flicker before redirect
+  const projectProgressData = [
+    { name: "Completed", value: summary?.statusBreakdown["COMPLETED"] || 0 },
+    { name: "Pending", value: (summary?.totalTasks || 0) - (summary?.statusBreakdown["COMPLETED"] || 0) },
+  ];
 
-    const projectProgressData = [
-      { name: "Completed", value: summary?.statusBreakdown["COMPLETED"] || 0 },
-      { name: "Pending", value: (summary?.totalTasks || 0) - (summary?.statusBreakdown["COMPLETED"] || 0) },
-    ];
+  const PIE_COLORS = ["#f97316", "rgba(249, 115, 22, 0.1)"];
 
-    const COLORS = ["#f97316", "#e2e8f0"];
+  const financeData = [
+    { name: "Income", value: summary?.finance.totalIncome || 0, color: "#10b981" },
+    { name: "Expense", value: summary?.finance.totalExpense || 0, color: "#ef4444" },
+  ];
 
+  if (loading) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-500">
-        <div className="flex items-center justify-between mb-4">
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">General Overview</h1>
-        </div>
-
-        {/* Top Stats Cards */}
-        <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-${role === "ADMIN" ? "4" : "2"} gap-6`}>
-          <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-            <div className="flex justify-between items-start mb-4">
-              <div className={`p-3 rounded-2xl bg-blue-50 dark:bg-blue-900/20`}>
-                <ClipboardList className={`w-6 h-6 text-blue-600`} />
-              </div>
-            </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Tasks</p>
-            <h3 className="text-3xl font-bold">{summary?.totalTasks || 0}</h3>
-          </Card>
-
-          {role === "ADMIN" && (
-            <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-              <div className="flex justify-between items-start mb-4">
-                <div className={`p-3 rounded-2xl bg-orange-50 dark:bg-orange-900/20`}>
-                  <Clock className={`w-6 h-6 text-orange-600`} />
-                </div>
-              </div>
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Total Projects</p>
-              <h3 className="text-3xl font-bold">{summary?.totalProjects || 0}</h3>
-            </Card>
-          )}
-
-          <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-            <div className="flex justify-between items-start mb-4">
-              <div className={`p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20`}>
-                <CheckCircle2 className={`w-6 h-6 text-emerald-600`} />
-              </div>
-            </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Completed Tasks</p>
-            <h3 className="text-3xl font-bold">{summary?.statusBreakdown["COMPLETED"] || 0}</h3>
-          </Card>
-
-          {role === "ADMIN" && (
-            <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-              <div className="flex justify-between items-start mb-4">
-                <div className={`p-3 rounded-2xl bg-rose-50 dark:bg-rose-900/20`}>
-                  <ArrowUpRight className={`w-6 h-6 text-rose-600`} />
-                </div>
-              </div>
-              <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-1">Net Profit</p>
-              <h3 className="text-3xl font-bold text-rose-600">${summary?.finance.netProfit.toLocaleString() || 0}</h3>
-            </Card>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-8 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 flex flex-col items-center justify-center relative">
-              <h3 className="font-bold text-lg text-slate-900 dark:text-white absolute top-6 left-8">Task Completion</h3>
-              <div className="h-[250px] w-full relative mt-8 flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={projectProgressData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={70}
-                      outerRadius={90}
-                      startAngle={90}
-                      endAngle={-270}
-                      dataKey="value"
-                      paddingAngle={5}
-                      cornerRadius={10}
-                    >
-                      {projectProgressData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-4xl font-bold text-slate-900 dark:text-white">
-                      {summary && summary.totalTasks > 0 ? Math.round((summary.statusBreakdown["COMPLETED"] / summary.totalTasks) * 100) : 0}%
-                  </span>
-                  <span className="text-xs text-slate-500">Global Progress</span>
-                </div>
-              </div>
-            </Card>
-
-            <Card className="p-8 border-none shadow-sm rounded-3xl bg-gradient-to-br from-slate-900 to-black text-white overflow-hidden relative">
-                <div className="relative z-10">
-                  <h3 className="text-2xl font-bold mb-2">Ready to expand?</h3>
-                  <p className="text-slate-400 mb-8 max-w-xs">Create new teams and assign managers to streamline your workflow.</p>
-                  <div className="flex gap-4">
-                      <Button className="bg-orange-500 hover:bg-orange-600 text-white rounded-xl h-12 px-8">Quick Action</Button>
-                      <Button variant="outline" className="border-slate-700 text-white hover:bg-slate-800 rounded-xl h-12 px-8">View Reports</Button>
-                  </div>
-                </div>
-                <div className="absolute right-[-20px] bottom-[-20px] opacity-10">
-                  <Users className="w-64 h-64" />
-                </div>
-            </Card>
-        </div>
+      <div className="h-[80vh] flex flex-col items-center justify-center space-y-4">
+        <div className="w-12 h-12 border-4 border-orange-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-slate-500 font-medium animate-pulse">Loading overview...</p>
       </div>
     );
   }
+
+  return (
+    <div className="space-y-8 pb-10 animate-in fade-in duration-700">
+      {/* Header Section */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-4xl font-black text-slate-900 dark:text-white tracking-tight">
+            Dashboard <span className="text-orange-500">Overview</span>
+          </h1>
+          <div className="flex items-center gap-2 mt-2 text-slate-500 dark:text-slate-400">
+            <Calendar className="w-4 h-4" />
+            <span className="text-sm font-medium">
+              {new Date().toLocaleDateString("en-US", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            </span>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm">
+          <Avatar className="h-10 w-10 ring-2 ring-orange-500/20">
+            <AvatarFallback className="bg-orange-500 text-white font-bold">{userName[0]}</AvatarFallback>
+          </Avatar>
+          <div className="pr-4">
+            <p className="text-xs text-slate-400 font-medium">Welcome back,</p>
+            <p className="text-sm font-bold text-slate-900 dark:text-white leading-none">{userName}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Stats Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        {[
+          { 
+            label: "Total Tasks", 
+            value: summary?.totalTasks || 0, 
+            icon: ClipboardList, 
+            color: "blue",
+            trend: "+12.5%",
+            trendUp: true 
+          },
+          { 
+            label: "Total Projects", 
+            value: summary?.totalProjects || 0, 
+            icon: Briefcase, 
+            color: "orange",
+            trend: "+3.2%",
+            trendUp: true 
+          },
+          { 
+            label: "Completed", 
+            value: summary?.statusBreakdown["COMPLETED"] || 0, 
+            icon: CheckCircle2, 
+            color: "emerald",
+            trend: "+24%",
+            trendUp: true 
+          },
+          { 
+            label: "Net Profit", 
+            value: `$${summary?.finance.netProfit.toLocaleString() || 0}`, 
+            icon: Wallet, 
+            color: "rose",
+            trend: "-4.1%",
+            trendUp: false 
+          }
+        ].map((stat, i) => (
+          <motion.div
+            key={stat.label}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.1 }}
+          >
+            <Card className="relative p-6 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] overflow-hidden group hover:scale-[1.02] transition-transform">
+              <div className="relative z-10">
+                <div className={`w-12 h-12 rounded-2xl mb-4 flex items-center justify-center bg-${stat.color}-50 dark:bg-${stat.color}-500/10 transition-colors group-hover:bg-orange-500 group-hover:text-white`}>
+                  <stat.icon className={`w-6 h-6 text-${stat.color}-500 transition-colors group-hover:text-white`} />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">{stat.label}</p>
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stat.value}</h3>
+                    <div className={`flex items-center gap-1 text-xs font-bold ${stat.trendUp ? 'text-emerald-500' : 'text-rose-500'}`}>
+                      {stat.trendUp ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                      {stat.trend}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              {/* Abstract decorative shape */}
+              <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-orange-500/5 rounded-full blur-2xl group-hover:bg-orange-500/10 transition-colors" />
+            </Card>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Analytics Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Task Completion Pie */}
+        <Card className="p-8 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] lg:col-span-1 flex flex-col items-center justify-center min-h-[400px]">
+          <div className="w-full flex justify-between items-center mb-10">
+            <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">Task Progress</h3>
+            <div className="p-2 bg-orange-50 dark:bg-orange-500/10 rounded-xl">
+              <Zap className="w-5 h-5 text-orange-500 fill-orange-500" />
+            </div>
+          </div>
+          
+          <div className="h-[250px] w-full relative">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={projectProgressData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={75}
+                  outerRadius={100}
+                  startAngle={90}
+                  endAngle={-270}
+                  dataKey="value"
+                  paddingAngle={8}
+                  cornerRadius={12}
+                >
+                  {projectProgressData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} stroke="none" />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-5xl font-black text-slate-900 dark:text-white">
+                  {summary && summary.totalTasks > 0 ? Math.round((summary.statusBreakdown["COMPLETED"] / summary.totalTasks) * 100) : 0}%
+              </span>
+              <span className="text-[10px] uppercase font-black tracking-widest text-slate-400 mt-1">Overall</span>
+            </div>
+          </div>
+          <div className="w-full mt-4 flex justify-center gap-6">
+             <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-orange-500" />
+                <span className="text-xs font-bold text-slate-500">Done</span>
+             </div>
+             <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-orange-500/20" />
+                <span className="text-xs font-bold text-slate-500">Pending</span>
+             </div>
+          </div>
+        </Card>
+
+        {/* Finance Bar Chart */}
+        <Card className="p-8 border-none shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem] lg:col-span-2">
+          <div className="flex justify-between items-center mb-8">
+            <div>
+              <h3 className="font-black text-xl text-slate-900 dark:text-white tracking-tight">Financial Overview</h3>
+              <p className="text-xs text-slate-400 font-medium">Monthly revenue and expenses</p>
+            </div>
+            <div className="flex gap-2">
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-500/10 rounded-lg">
+                <div className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span className="text-[10px] font-black uppercase text-emerald-600">Income</span>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-rose-50 dark:bg-rose-500/10 rounded-lg">
+                <div className="w-2 h-2 rounded-full bg-rose-500" />
+                <span className="text-[10px] font-black uppercase text-rose-600">Expense</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-[280px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={financeData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.05)" />
+                <XAxis 
+                  dataKey="name" 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 12, fontWeight: 700, fill: '#94a3b8' }} 
+                />
+                <YAxis 
+                  axisLine={false} 
+                  tickLine={false} 
+                  tick={{ fontSize: 12, fontWeight: 700, fill: '#94a3b8' }}
+                  tickFormatter={(val) => `$${val}`}
+                />
+                <Tooltip 
+                  cursor={{ fill: 'rgba(249, 115, 22, 0.05)' }}
+                  contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', fontWeight: 800 }}
+                />
+                <Bar 
+                  dataKey="value" 
+                  radius={[12, 12, 0, 0]} 
+                  barSize={80}
+                >
+                  {financeData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
+
+      {/* Footer Banner */}
+      <Card className="p-10 border-none shadow-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white rounded-[3rem] overflow-hidden relative group">
+          <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-8">
+            <div className="text-center md:text-left">
+              <h3 className="text-4xl font-black mb-3 leading-tight">Grow Your Workflow <br/> and Team Today.</h3>
+              <p className="text-orange-100 mb-8 max-w-sm font-medium">Automate your tasks, track finances, and lead your team to success with Taskora's advanced management tools.</p>
+              <div className="flex flex-wrap justify-center md:justify-start gap-4">
+                  <Button className="bg-white text-orange-600 hover:bg-orange-50 font-black rounded-2xl h-14 px-10 shadow-xl shadow-black/10 transition-transform hover:scale-105 active:scale-95">Get Started</Button>
+                  <Button variant="ghost" className="text-white hover:bg-white/10 font-bold rounded-2xl h-14 px-8 flex items-center gap-2">
+                    <Zap className="w-5 h-5 fill-white" />
+                    System Guide
+                  </Button>
+              </div>
+            </div>
+            <div className="hidden md:block">
+              <div className="w-64 h-64 bg-white/10 rounded-[3rem] backdrop-blur-3xl flex items-center justify-center transform rotate-12 group-hover:rotate-6 transition-transform duration-500">
+                <Users className="w-32 h-32 text-white/50" />
+              </div>
+            </div>
+          </div>
+          {/* Background circles */}
+          <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2 blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 left-0 w-64 h-64 bg-black/10 rounded-full translate-y-1/2 -translate-x-1/2 blur-2xl pointer-events-none" />
+      </Card>
+    </div>
+  );
+}

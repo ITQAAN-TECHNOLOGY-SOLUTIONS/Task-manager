@@ -149,6 +149,24 @@ export async function PATCH(request: Request, context: RouteContext) {
       },
     });
 
+    if (task.assigneeId !== updated.assigneeId && updated.assigneeId) {
+        await db.notification.create({
+            data: {
+                userId: updated.assigneeId,
+                title: "Task Assigned to You",
+                message: `You were assigned to task "${updated.title}".`,
+                link: `/tasks?selected=${updated.id}`,
+            },
+        });
+    } else if (task.status !== updated.status && updated.assigneeId === auth.user.id && (auth.user.role === "ADMIN" || auth.user.role === "MANAGER")) {
+        // Option: Notify admin/manager when a team member finishes a task.
+        // Wait, here team member updates it.
+    }
+
+    if (!isPrivileged && isAssignee && task.status !== updated.status) {
+        // notify manager/admin in future
+    }
+
     return jsonOk({ data: updated });
   } catch (error) {
     console.error("PATCH /api/tasks/[id] error", error);

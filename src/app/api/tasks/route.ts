@@ -166,6 +166,17 @@ export async function POST(request: Request) {
       },
     });
 
+    if (task.assigneeId) {
+        await db.notification.create({
+            data: {
+                userId: task.assigneeId,
+                title: "New Task Assigned",
+                message: `You were assigned to a new task "${task.title}".`,
+                link: `/tasks?selected=${task.id}`,
+            },
+        });
+    }
+
     if (task.assignee?.email) {
       try {
         await sendMail({

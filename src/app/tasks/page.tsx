@@ -17,6 +17,7 @@ import {
   Check,
   Pencil,
   Trash2,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSession } from "next-auth/react";
 import { toast } from "react-toastify";
+import { TaskDetailModal } from "@/components/TaskDetailModal";
+
 
 interface Task {
   id: string;
@@ -80,6 +83,10 @@ export default function TasksPage() {
     // For Team Member Status Updates
     const [pendingStatus, setPendingStatus] = useState<Record<string, string>>({});
     const [updatingStatus, setUpdatingStatus] = useState<Record<string, boolean>>({});
+
+    // For Task Detail / Comments Modal
+    const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+    const [detailOpen, setDetailOpen] = useState(false);
 
     const fetchTasks = async () => {
       try {
@@ -352,29 +359,29 @@ export default function TasksPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.05 }}
               >
-                <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 hover:shadow-md transition-shadow group relative">
+                <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 hover:shadow-md transition-shadow group relative cursor-pointer" onClick={() => { setSelectedTask(task); setDetailOpen(true); }}>
                     {(role === "ADMIN" || role === "MANAGER") && (
                         <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
-                                setEditingTask(task);
-                                setProjectId(task.project?.id || "");
-                                setAssigneeId(task.assignee?.id || "none");
-                                setPriority(task.priority);
-                                setStatus(task.status);
-                                setEditOpen(true);
-                            }}>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={(e) => { e.stopPropagation(); setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}>
                                 <Pencil className="w-4 h-4" />
                             </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteTask(task.id)}>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }}>
                                 <Trash2 className="w-4 h-4" />
                             </Button>
                         </div>
                     )}
                   
-                  <div className="mb-4">
+                  <div className="mb-4 flex items-center justify-between">
                     <Badge variant="outline" className={`rounded-xl px-3 py-1 font-medium border text-[10px]`}>
                       {task.priority}
                     </Badge>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setSelectedTask(task); setDetailOpen(true); }}
+                      className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-orange-500 transition-colors"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Comments</span>
+                    </button>
                   </div>
                   
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2 line-clamp-1">{task.title}</h3>
@@ -404,7 +411,7 @@ export default function TasksPage() {
                       )}
                     </div>
                     {role === "TEAM_MEMBER" ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <Select 
                           value={pendingStatus[task.id] || task.status} 
                           onValueChange={(val) => setPendingStatus(prev => ({ ...prev, [task.id]: val }))}
@@ -423,7 +430,8 @@ export default function TasksPage() {
                             size="icon" 
                             className="h-8 w-8 bg-emerald-500 hover:bg-emerald-600 text-white rounded-full transition-all animate-in zoom-in"
                             disabled={updatingStatus[task.id]}
-                            onClick={async () => {
+                            onClick={async (e) => {
+                              e.stopPropagation();
                               setUpdatingStatus(prev => ({ ...prev, [task.id]: true }));
                               await handleUpdateStatus(task.id, pendingStatus[task.id]);
                               setUpdatingStatus(prev => ({ ...prev, [task.id]: false }));
@@ -538,6 +546,13 @@ export default function TasksPage() {
             )}
           </DialogContent>
         </Dialog>
+
+        {/* Task Detail & Comments Modal */}
+        <TaskDetailModal
+          task={selectedTask}
+          open={detailOpen}
+          onClose={() => { setDetailOpen(false); setSelectedTask(null); }}
+        />
       </div>
     );
 }
