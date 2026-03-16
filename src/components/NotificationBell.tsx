@@ -33,24 +33,30 @@ export function NotificationBell() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (signal?: AbortSignal) => {
     if (!session?.user) return;
     try {
-      const res = await fetch("/api/notifications");
+      const res = await fetch("/api/notifications", { signal });
       if (res.ok) {
         const json = await res.json();
         setNotifications(json.data || []);
       }
-    } catch (e) {
-      // silently fail
+    } catch (e: any) {
+      if (e.name !== "AbortError") {
+        // silently fail
+      }
     }
   }, [session?.user]);
 
   useEffect(() => {
-    fetchNotifications();
-    // Poll every 30 seconds for new notifications
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
+    const controller = new AbortController();
+    fetchNotifications(controller.signal);
+    
+    const interval = setInterval(() => fetchNotifications(controller.signal), 30000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [fetchNotifications]);
 
   // Close dropdown when clicking outside

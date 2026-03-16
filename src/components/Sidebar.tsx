@@ -35,8 +35,9 @@ interface SidebarProps {
 export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
   const { theme, toggleTheme, t } = useTheme();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const role = (session?.user as any)?.role;
+  const loading = status === "loading";
 
   const handleLogout = async () => {
     await signOut({ callbackUrl: "/login" });
@@ -85,32 +86,44 @@ export function Sidebar({ collapsed, setCollapsed, isMobile, onCloseMobile }: Si
 
       {/* Navigation Links */}
       <div className="flex-1 px-4 space-y-1 overflow-y-auto scrollbar-hide">
-        {filteredNavItems.map((item) => {
-          const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
-          const Icon = item.icon;
+        {loading ? (
+          /* Sidebar Skeletons */
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3.5 rounded-2xl animate-pulse">
+              <div className="w-5 h-5 bg-slate-100 dark:bg-slate-800 rounded-lg flex-shrink-0"></div>
+              {(!collapsed || isMobile) && (
+                <div className="h-4 w-24 bg-slate-50 dark:bg-slate-800/50 rounded-md"></div>
+              )}
+            </div>
+          ))
+        ) : (
+          filteredNavItems.map((item) => {
+            const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+            const Icon = item.icon;
 
-          return (
-            <Link key={item.href} href={item.href} onClick={onCloseMobile}>
-              <div
-                title={collapsed && !isMobile ? item.name : ""}
-                className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200 group ${
-                  isActive
-                    ? "bg-primary text-white shadow-lg shadow-primary/30 font-bold"
-                    : "text-slate-500 dark:text-slate-400 hover:bg-primary/5 hover:text-primary"
-                }`}
-              >
-                <Icon
-                  className={`w-5 h-5 flex-shrink-0 ${
-                    isActive ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-primary"
+            return (
+              <Link key={item.href} href={item.href} onClick={onCloseMobile}>
+                <div
+                  title={collapsed && !isMobile ? item.name : ""}
+                  className={`flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200 group ${
+                    isActive
+                      ? "bg-primary text-white shadow-lg shadow-primary/30 font-bold"
+                      : "text-slate-500 dark:text-slate-400 hover:bg-primary/5 hover:text-primary"
                   }`}
-                />
-                {(!collapsed || isMobile) && (
-                  <span className="font-medium whitespace-nowrap">{item.name}</span>
-                )}
-              </div>
-            </Link>
-          );
-        })}
+                >
+                  <Icon
+                    className={`w-5 h-5 flex-shrink-0 ${
+                      isActive ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-primary"
+                    }`}
+                  />
+                  {(!collapsed || isMobile) && (
+                    <span className="font-medium whitespace-nowrap">{item.name}</span>
+                  )}
+                </div>
+              </Link>
+            );
+          })
+        )}
       </div>
 
       {/* Sidebar Footer */}

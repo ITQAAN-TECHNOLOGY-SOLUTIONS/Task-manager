@@ -64,6 +64,11 @@ export default function ReportsPage() {
   const [data, setData] = useState<ReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [timeframe, setTimeframe] = useState("YEARLY"); // WEEKLY or YEARLY
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     fetch(`/api/report/summary?timeframe=${timeframe}`)
@@ -149,7 +154,29 @@ export default function ReportsPage() {
     XLSX.writeFile(wb, `Taskly_Report_${timeframe.toLowerCase()}.xlsx`);
   };
 
-  if (loading) return <div className="p-10 text-center">Loading Report...</div>;
+  if (loading || !mounted) {
+    return (
+      <div className="p-10 space-y-8 animate-pulse text-center">
+         <div className="flex justify-between items-center bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-100 dark:border-slate-800">
+            <div className="space-y-3">
+              <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded-lg"></div>
+              <div className="h-4 w-48 bg-slate-100 dark:bg-slate-900 rounded-md"></div>
+            </div>
+            <div className="h-12 w-32 bg-slate-200 dark:bg-slate-800 rounded-xl"></div>
+         </div>
+         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            {[1, 2, 3, 4].map(i => (
+              <div key={i} className="h-32 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800"></div>
+            ))}
+         </div>
+         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="h-[400px] bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800"></div>
+            <div className="h-[400px] bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800"></div>
+         </div>
+      </div>
+    );
+  }
+
   if (!data) return <div className="p-10 text-center">No report data available.</div>;
 
   const statusData = Object.entries(data.statusBreakdown).map(([name, value]) => ({ name, value }));

@@ -71,7 +71,6 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = (user as any).role;
-        console.log("JWT Callback - User logged in:", { id: user.id, email: user.email });
       }
       return token;
     },
@@ -79,9 +78,6 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
-        console.log("Session Callback - Session created for:", { id: token.id });
-      } else {
-        console.log("Session Callback - No user in session");
       }
       return session;
     },
