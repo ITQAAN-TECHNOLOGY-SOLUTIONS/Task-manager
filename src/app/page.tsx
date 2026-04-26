@@ -46,30 +46,59 @@ interface Summary {
 }
 
 export default function Dashboard() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const { t, primaryColor, language } = useTheme();
   const router = useRouter();
   const role = (session?.user as any)?.role;
   const userName = session?.user?.name || "Admin";
   
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    // Wait until session is fully loaded before doing anything
+    if (status === "loading") return;
+
     if (role === 'TEAM_MEMBER') {
       router.push('/tasks');
       return;
     }
 
+    setLoading(true);
     fetch("/api/report/summary")
       .then((res) => res.json())
       .then((json) => {
         if (json.data) setSummary(json.data);
       })
       .finally(() => setLoading(false));
-  }, [role, router]);
+  }, [role, router, status]);
+
+  // Show skeleton while session is loading OR while fetching data
+  if (status === "loading" || loading) {
+    return (
+      <div className="space-y-8 animate-pulse">
+        <div className="flex justify-between items-center">
+          <div className="space-y-2">
+            <div className="h-10 w-48 bg-slate-200 dark:bg-slate-800 rounded-xl"></div>
+            <div className="h-4 w-32 bg-slate-100 dark:bg-slate-900 rounded-lg"></div>
+          </div>
+          <div className="h-14 w-40 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800"></div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-40 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800"></div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+           <div className="h-[400px] bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800"></div>
+           <div className="h-[400px] lg:col-span-2 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800"></div>
+        </div>
+      </div>
+    );
+  }
 
   if (role === 'TEAM_MEMBER') return null;
+
 
   const projectProgressData = [
     { name: "Completed", value: summary?.statusBreakdown["COMPLETED"] || 0 },

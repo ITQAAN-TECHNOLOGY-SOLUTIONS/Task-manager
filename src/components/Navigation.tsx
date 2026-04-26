@@ -13,13 +13,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sidebar } from "@/components/Sidebar";
 import { NotificationBell } from "@/components/NotificationBell";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { useTheme } from "@/components/ThemeProvider";
 
 export default function Navigation({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const router = useRouter();
   const { t } = useTheme();
+
+  // Redirect to login if unauthenticated
+  useEffect(() => {
+    if (status === "unauthenticated" && pathname !== "/login" && pathname !== "/register") {
+      router.push("/login");
+    }
+  }, [status, pathname, router]);
 
   // Close mobile menu on route change
   useEffect(() => {

@@ -17,39 +17,43 @@ type ThemeContextType = {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+// Read theme from localStorage synchronously before React renders
+// This prevents flash of wrong theme (FOUC) on page refresh
+function getInitialTheme(): Theme {
+  if (typeof window === "undefined") return "light";
+  const saved = localStorage.getItem("theme") as Theme | null;
+  if (saved === "dark" || saved === "light") return saved;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function getInitialLanguage(): Language {
+  if (typeof window === "undefined") return "en";
+  return (localStorage.getItem("language") as Language | null) || "en";
+}
+
+function getInitialColor(): string {
+  if (typeof window === "undefined") return "#f97316";
+  return localStorage.getItem("primaryColor") || "#f97316";
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("light");
-  const [language, setLanguageState] = useState<Language>("en");
-  const [primaryColor, setPrimaryColorState] = useState("#f97316"); // Default orange-500
-  const [mounted, setMounted] = useState(false);
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [language, setLanguageState] = useState<Language>(getInitialLanguage);
+  const [primaryColor, setPrimaryColorState] = useState<string>(getInitialColor);
+
+  // Apply theme class and CSS variable immediately on mount / when they change
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
 
   useEffect(() => {
-    setMounted(true);
-    
-    // Theme
-    const savedTheme = localStorage.getItem("theme") as Theme | null;
-    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const initialTheme = savedTheme || systemTheme;
-    setTheme(initialTheme);
-    document.documentElement.classList.toggle("dark", initialTheme === "dark");
-
-    // Language
-    const savedLang = localStorage.getItem("language") as Language | null;
-    if (savedLang) setLanguageState(savedLang);
-
-    // Color
-    const savedColor = localStorage.getItem("primaryColor");
-    if (savedColor) {
-      setPrimaryColorState(savedColor);
-      document.documentElement.style.setProperty("--primary-theme-color", savedColor);
-    }
-  }, []);
+    document.documentElement.style.setProperty("--primary-theme-color", primaryColor);
+  }, [primaryColor]);
 
   const toggleTheme = () => {
     const newTheme = theme === "light" ? "dark" : "light";
     setTheme(newTheme);
     localStorage.setItem("theme", newTheme);
-    document.documentElement.classList.toggle("dark", newTheme === "dark");
   };
 
   const setLanguage = (lang: Language) => {
@@ -60,7 +64,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setPrimaryColor = (color: string) => {
     setPrimaryColorState(color);
     localStorage.setItem("primaryColor", color);
-    document.documentElement.style.setProperty("--primary-theme-color", color);
   };
 
   const t = (key: TranslationKey): string => {
@@ -68,14 +71,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ 
-      theme, 
-      language, 
-      primaryColor, 
-      toggleTheme, 
-      setLanguage, 
+    <ThemeContext.Provider value={{
+      theme,
+      language,
+      primaryColor,
+      toggleTheme,
+      setLanguage,
       setPrimaryColor,
-      t 
+      t
     }}>
       {children}
     </ThemeContext.Provider>

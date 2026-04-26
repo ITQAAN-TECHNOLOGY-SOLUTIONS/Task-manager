@@ -61,14 +61,14 @@ interface User {
 }
 
 export default function TasksPage() {
-    const { data: session } = useSession();
+    const { data: session, status: sessionStatus } = useSession();
     const role = (session?.user as any)?.role;
     const currentUserId = (session?.user as any)?.id;
 
     const [tasks, setTasks] = useState<Task[]>([]);
     const [projects, setProjects] = useState<Project[]>([]);
     const [users, setUsers] = useState<User[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -121,9 +121,10 @@ export default function TasksPage() {
     };
 
     useEffect(() => {
-      fetchTasks();
-      fetchDependencies();
-    }, [role]);
+      if (sessionStatus === "loading") return;
+      setLoading(true);
+      Promise.all([fetchTasks(), fetchDependencies()]).finally(() => setLoading(false));
+    }, [role, sessionStatus]);
 
     const handleAddTask = async (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
@@ -340,8 +341,24 @@ export default function TasksPage() {
         </div>
 
         {/* Task Grid/List */}
-        {loading ? (
-          <p>Loading tasks...</p>
+        {(sessionStatus === "loading" || loading) ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {[1,2,3,4,5,6].map((i) => (
+              <div key={i} className="animate-pulse bg-white dark:bg-slate-900 rounded-3xl p-6 space-y-4 border border-slate-100 dark:border-slate-800">
+                <div className="flex justify-between">
+                  <div className="h-6 w-20 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                  <div className="h-6 w-16 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                </div>
+                <div className="h-5 w-3/4 bg-slate-200 dark:bg-slate-700 rounded-lg" />
+                <div className="h-4 w-full bg-slate-100 dark:bg-slate-800 rounded-lg" />
+                <div className="h-4 w-2/3 bg-slate-100 dark:bg-slate-800 rounded-lg" />
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between">
+                  <div className="h-8 w-8 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                  <div className="h-6 w-24 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : tasks.length === 0 ? (
           <Card className="p-20 text-center border-dashed border-2 border-slate-200 dark:border-slate-800 rounded-3xl">
             <Circle className="w-12 h-12 text-slate-300 mx-auto mb-4" />
