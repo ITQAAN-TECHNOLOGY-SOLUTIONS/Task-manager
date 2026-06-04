@@ -23,6 +23,7 @@ import {
   Trash2,
   MessageSquare,
   Users,
+  KanbanSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,7 +41,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useSession } from "next-auth/react";
 import { toast } from "react-toastify";
 import { TaskDetailModal } from "@/components/TaskDetailModal";
-
+import { KanbanBoard } from "@/components/KanbanBoard";
 
 interface Task {
   id: string;
@@ -74,6 +75,7 @@ export default function TasksPage() {
     const [editOpen, setEditOpen] = useState(false);
     const [creating, setCreating] = useState(false);
     const [editingTask, setEditingTask] = useState<Task | null>(null);
+    const [viewMode, setViewMode] = useState<"grid" | "kanban">("grid");
 
     const [projectId, setProjectId] = useState("");
     const [assigneeId, setAssigneeId] = useState("");
@@ -220,15 +222,32 @@ export default function TasksPage() {
                 {role === "TEAM_MEMBER" ? "Tasks assigned to you" : "Manage and track your team's progress"}
             </p>
           </div>
-          {role !== "TEAM_MEMBER" && (
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20 rounded-xl px-6 h-12">
-                  <Plus className="w-5 h-5 mr-2" />
-                  New Task
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-md">
+          
+          <div className="flex items-center gap-3">
+            <div className="flex bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl">
+              <button 
+                onClick={() => setViewMode("grid")} 
+                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all ${viewMode === "grid" ? "bg-white dark:bg-slate-900 text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+              >
+                <LayoutGrid className="w-4 h-4" /> Grid
+              </button>
+              <button 
+                onClick={() => setViewMode("kanban")} 
+                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all ${viewMode === "kanban" ? "bg-white dark:bg-slate-900 text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
+              >
+                <KanbanSquare className="w-4 h-4" /> Board
+              </button>
+            </div>
+
+            {role !== "TEAM_MEMBER" && (
+              <Dialog open={open} onOpenChange={setOpen}>
+                <DialogTrigger asChild>
+                  <Button className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20 rounded-xl px-6 h-12">
+                    <Plus className="w-5 h-5 mr-2" />
+                    New Task
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-md">
                 <DialogHeader>
                   <DialogTitle>Create New Task</DialogTitle>
                 </DialogHeader>
@@ -310,8 +329,9 @@ export default function TasksPage() {
             </Dialog>
           )}
         </div>
+      </div>
 
-        {/* Task Grid/List */}
+      {/* Task Grid/List */}
         {(sessionStatus === "loading" || loading) ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {[1,2,3,4,5,6].map((i) => (
@@ -338,7 +358,7 @@ export default function TasksPage() {
                 {role === "TEAM_MEMBER" ? "You don't have any tasks assigned." : "Create your first task to get started!"}
             </p>
           </Card>
-        ) : (
+        ) : viewMode === "grid" ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {tasks.map((task, index) => (
               <motion.div
@@ -449,6 +469,15 @@ export default function TasksPage() {
               </motion.div>
             ))}
           </div>
+        ) : (
+          <KanbanBoard 
+            tasks={tasks}
+            role={role}
+            onUpdateStatus={handleUpdateStatus}
+            onEditTask={(task) => { setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}
+            onDeleteTask={handleDeleteTask}
+            onViewComments={(task) => { setSelectedTask(task); setDetailOpen(true); }}
+          />
         )}
 
         {/* Edit Task Dialog */}

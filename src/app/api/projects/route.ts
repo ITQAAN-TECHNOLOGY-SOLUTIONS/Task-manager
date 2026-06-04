@@ -50,6 +50,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
+  if (auth.user.role !== "ADMIN" && auth.user.role !== "MANAGER") {
+    return jsonError("Forbidden", 403);
+  }
 
   try {
     const body = await request.json();

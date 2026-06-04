@@ -38,6 +38,7 @@ export async function GET(_request: Request, context: RouteContext) {
 export async function PATCH(request: Request, context: RouteContext) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
+  if (auth.user.role !== "ADMIN") return jsonError("Forbidden", 403);
 
   try {
     const { id } = await context.params;
@@ -63,6 +64,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 export async function DELETE(_request: Request, context: RouteContext) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
+  if (auth.user.role !== "ADMIN") return jsonError("Forbidden", 403);
 
   try {
     const { id } = await context.params;

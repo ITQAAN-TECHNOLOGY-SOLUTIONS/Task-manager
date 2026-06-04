@@ -14,6 +14,7 @@ import {
   MoreVertical,
   Trash2,
   Pencil,
+  KeyRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +61,11 @@ export default function TeamPage() {
   const [creating, setCreating] = useState(false);
   const [editingMember, setEditingMember] = useState<UserSummary | null>(null);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
-  const [managerId, setManagerId] = useState("");
+  const [managerId, setManagerId] = useState<string>("");
+
+  const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
+  const [resettingMember, setResettingMember] = useState<any>(null);
+  const [newPassword, setNewPassword] = useState("");
 
   const handleDeleteMember = async (id: string) => {
     if (!confirm("Are you sure you want to remove this member?")) return;
@@ -74,6 +79,28 @@ export default function TeamPage() {
       }
     } catch (error) {
       toast.error("Network error");
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      const res = await fetch(`/api/team/${resettingMember.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ password: newPassword }),
+        headers: { "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        toast.success("Password updated successfully");
+        setResetPasswordOpen(false);
+      } else {
+        toast.error("Failed to update password");
+      }
+    } catch (error) {
+      toast.error("Network error");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -244,6 +271,34 @@ export default function TeamPage() {
               </form>
             </DialogContent>
           </Dialog>
+
+          <Dialog open={resetPasswordOpen} onOpenChange={setResetPasswordOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Reset Password</DialogTitle>
+              </DialogHeader>
+              <form onSubmit={handleResetPassword} className="space-y-4 pt-4">
+                <div className="bg-orange-50 dark:bg-orange-500/10 p-4 rounded-xl border border-orange-100 dark:border-orange-500/20 mb-4">
+                  <p className="text-sm text-orange-800 dark:text-orange-300">
+                    You are resetting the password for <strong>{resettingMember?.name}</strong>. They will use this new password to log in.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                   <label className="text-sm font-medium">New Password</label>
+                   <Input 
+                     type="text" 
+                     placeholder="e.g. newpassword123" 
+                     value={newPassword}
+                     onChange={(e) => setNewPassword(e.target.value)}
+                     required 
+                   />
+                </div>
+                <Button type="submit" disabled={creating} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white h-12 rounded-xl">
+                  {creating ? "Saving..." : "Save New Password"}
+                </Button>
+              </form>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
@@ -342,7 +397,21 @@ export default function TeamPage() {
                              <Button 
                                variant="ghost" 
                                size="icon" 
+                               className="text-slate-400 hover:text-emerald-600"
+                               title="Reset Password"
+                               onClick={() => {
+                                 setResettingMember(m);
+                                 setNewPassword("");
+                                 setResetPasswordOpen(true);
+                               }}
+                             >
+                                <KeyRound className="w-4 h-4" />
+                             </Button>
+                             <Button 
+                               variant="ghost" 
+                               size="icon" 
                                className="text-slate-400 hover:text-blue-600"
+                               title="Edit Member"
                                onClick={() => {
                                  setEditingMember(m);
                                  setOpenMember(true);
