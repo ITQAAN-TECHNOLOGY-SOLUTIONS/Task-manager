@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
+
+const fetcher = (url: string) => fetch(url).then((res) => res.json());
+
 import { motion } from "framer-motion";
 import {
   Users,
@@ -43,45 +47,20 @@ interface UserSummary {
 }
 
 export default function TeamPage() {
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [teamMembers, setTeamMembers] = useState<UserSummary[]>([]);
-  const [availableManagers, setAvailableManagers] = useState<UserSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: teamsRes, mutate: mutateTeams, isLoading: isLoadingTeams } = useSWR("/api/teams", fetcher, { revalidateOnFocus: false });
+  const { data: membersRes, mutate: mutateMembers, isLoading: isLoadingMembers } = useSWR("/api/team", fetcher, { revalidateOnFocus: false });
+
+  const loading = isLoadingTeams || isLoadingMembers;
+  const teams = teamsRes?.data || [];
+  const teamMembers = membersRes?.data || [];
+  const availableManagers = teamMembers.filter((u: any) => u.role === "MANAGER" || u.role === "ADMIN");
+
   const [openTeam, setOpenTeam] = useState(false);
   const [openMember, setOpenMember] = useState(false);
   const [creating, setCreating] = useState(false);
-
   const [editingMember, setEditingMember] = useState<UserSummary | null>(null);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [managerId, setManagerId] = useState("");
-
-  const fetchData = async () => {
-    // ... existing fetchData ...
-    setLoading(true);
-    try {
-      const [teamsRes, membersRes] = await Promise.all([
-        fetch("/api/teams"),
-        fetch("/api/team"),
-      ]);
-      
-      const teamsJson = await teamsRes.json();
-      const membersJson = await membersRes.json();
-
-      if (teamsRes.ok) setTeams(teamsJson.data);
-      if (membersRes.ok) {
-        setTeamMembers(membersJson.data);
-        setAvailableManagers(membersJson.data.filter((u: any) => u.role === "MANAGER" || u.role === "ADMIN"));
-      }
-    } catch (error) {
-      toast.error("Failed to fetch data");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
 
   const handleDeleteMember = async (id: string) => {
     if (!confirm("Are you sure you want to remove this member?")) return;
@@ -89,7 +68,7 @@ export default function TeamPage() {
       const res = await fetch(`/api/team/${id}`, { method: "DELETE" });
       if (res.ok) {
         toast.success("Member removed");
-        fetchData();
+        mutateMembers();
       } else {
         toast.error("Failed to remove member");
       }
@@ -104,7 +83,7 @@ export default function TeamPage() {
       const res = await fetch(`/api/teams/${id}`, { method: "DELETE" });
       if (res.ok) {
         toast.success("Team deleted");
-        fetchData();
+        mutateTeams();
       } else {
         toast.error("Failed to delete team");
       }
@@ -136,7 +115,7 @@ export default function TeamPage() {
         toast.success(editingMember ? "Member updated" : "Member created!");
         setOpenMember(false);
         setEditingMember(null);
-        fetchData();
+        mutateMembers();
       } else {
         const json = await res.json();
         toast.error(json.error || "Operation failed");
@@ -170,7 +149,7 @@ export default function TeamPage() {
         toast.success(editingTeam ? "Team updated" : "Team created!");
         setOpenTeam(false);
         setEditingTeam(null);
-        fetchData();
+        mutateTeams();
         setManagerId("");
       } else {
         const json = await res.json();

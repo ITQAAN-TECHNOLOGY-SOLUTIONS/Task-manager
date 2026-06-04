@@ -178,33 +178,32 @@ export async function POST(request: Request) {
     }
 
     if (task.assignee?.email) {
-      try {
-        await sendMail({
-          to: task.assignee.email,
-          subject: "Shaqo Cusub oo laguugu soo dhiibay - Task Manager",
-          html: `
-            <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-              <h1 style="color: #333; text-align: center;">Shaqo Cusub</h1>
-              <p>Haye ${task.assignee.name || "Sxb"},</p>
-              <p>Waxaa laguugu soo assign-gareeyay shaqo cusub oo nidaamka ku jirta:</p>
-              <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
-                <p><strong>Title:</strong> ${task.title}</p>
-                <p><strong>Project:</strong> ${task.project?.name || "No Project Attached"}</p>
-                <p><strong>Priority:</strong> ${task.priority}</p>
-                <p><strong>Due Date:</strong> ${task.dueDate ? new Date(task.dueDate).toLocaleDateString() : 'Lama sheegin'}</p>
-              </div>
-              <p>Fadlan gal nidaamka si aad u aragto faahfaahin dheeraad ah.</p>
-              <div style="text-align: center; margin: 30px 0;">
-                <a href="${process.env.NEXTAUTH_URL}/tasks" style="background-color: #0070f3; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">View Tasks</a>
-              </div>
-              <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
-              <p style="font-size: 12px; color: #888; text-align: center;">Task Manager System &copy; 2024</p>
+      // Fire-and-forget email sending to avoid blocking the API response
+      sendMail({
+        to: task.assignee.email,
+        subject: "Shaqo Cusub oo laguugu soo dhiibay - Task Manager",
+        html: `
+          <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
+            <h1 style="color: #333; text-align: center;">Shaqo Cusub</h1>
+            <p>Haye ${task.assignee.name || "Sxb"},</p>
+            <p>Waxaa laguugu soo assign-gareeyay shaqo cusub oo nidaamka ku jirta:</p>
+            <div style="background-color: #f9f9f9; padding: 15px; border-radius: 5px; margin: 20px 0;">
+              <p><strong>Title:</strong> ${task.title}</p>
+              <p><strong>Project:</strong> ${task.project?.name || "No Project Attached"}</p>
+              <p><strong>Priority:</strong> ${task.priority}</p>
+              <p><strong>Due Date:</strong> ${task.dueDate ? new Date(task.dueDate).toLocaleDateString() : 'Lama sheegin'}</p>
             </div>
-          `,
-        });
-      } catch (mailError) {
+            <p>Fadlan gal nidaamka si aad u aragto faahfaahin dheeraad ah.</p>
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="${process.env.NEXTAUTH_URL}/tasks" style="background-color: #0070f3; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">View Tasks</a>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+            <p style="font-size: 12px; color: #888; text-align: center;">Task Manager System &copy; 2024</p>
+          </div>
+        `,
+      }).catch((mailError) => {
         console.error("Failed to send assignment mail", mailError);
-      }
+      });
     }
 
     return jsonOk({ data: task }, 201);

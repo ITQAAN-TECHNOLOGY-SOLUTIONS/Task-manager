@@ -47,3 +47,19 @@ export async function PATCH(request: Request) {
     return jsonError("Failed to update notification", 500);
   }
 }
+
+export async function DELETE(request: Request) {
+  const auth = await requireAuth();
+  if (!auth.user) return auth.unauthorized;
+
+  try {
+    await db.notification.deleteMany({
+      where: { userId: auth.user.id },
+    });
+    return jsonOk({ success: true });
+  } catch (error) {
+    console.error("DELETE /api/notifications error", error);
+    return jsonError("Failed to delete notifications", 500);
+  }
+}
+

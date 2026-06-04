@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
+
+const fetcher = (url: string) => fetch(url).then((res) => res.json());
+
 import { motion } from "framer-motion";
 import {
   Search,
@@ -18,6 +22,7 @@ import {
   Pencil,
   Trash2,
   MessageSquare,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,16 +70,11 @@ export default function TasksPage() {
     const role = (session?.user as any)?.role;
     const currentUserId = (session?.user as any)?.id;
 
-    const [tasks, setTasks] = useState<Task[]>([]);
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [users, setUsers] = useState<User[]>([]);
-    const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [creating, setCreating] = useState(false);
     const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-    // Form states
     const [projectId, setProjectId] = useState("");
     const [assigneeId, setAssigneeId] = useState("");
     const [priority, setPriority] = useState("MEDIUM");
@@ -88,43 +88,14 @@ export default function TasksPage() {
     const [selectedTask, setSelectedTask] = useState<Task | null>(null);
     const [detailOpen, setDetailOpen] = useState(false);
 
-    const fetchTasks = async () => {
-      try {
-        const res = await fetch("/api/tasks");
-        const json = await res.json();
-        if (res.ok) {
-          setTasks(json.data);
-        } else {
-          toast.error(json.error || "Failed to fetch tasks");
-        }
-      } catch (error) {
-        console.error(error);
-        toast.error("Failed to connect to the server");
-      } finally {
-        setLoading(false);
-      }
-    };
+    const { data: tasksRes, mutate: mutateTasks, isLoading: isTasksLoading } = useSWR("/api/tasks", fetcher, { revalidateOnFocus: false });
+    const { data: projRes, isLoading: isProjLoading } = useSWR(role === "ADMIN" ? "/api/projects" : null, fetcher, { revalidateOnFocus: false });
+    const { data: teamRes, isLoading: isTeamLoading } = useSWR(role === "ADMIN" || role === "MANAGER" ? "/api/team" : null, fetcher, { revalidateOnFocus: false });
 
-    const fetchDependencies = async () => {
-      try {
-        const [projRes, userRes] = await Promise.all([
-          fetch("/api/projects"),
-          fetch("/api/team")
-        ]);
-        const projData = await projRes.json();
-        const userData = await userRes.json();
-        if (projData.data) setProjects(projData.data);
-        if (userData.data) setUsers(userData.data);
-      } catch (error) {
-        console.error(error);
-      }
-    };
-
-    useEffect(() => {
-      if (sessionStatus === "loading") return;
-      setLoading(true);
-      Promise.all([fetchTasks(), fetchDependencies()]).finally(() => setLoading(false));
-    }, [role, sessionStatus]);
+    const tasks = tasksRes?.data || [];
+    const projects = projRes?.data || [];
+    const users = teamRes?.data || [];
+    const loading = isTasksLoading || isProjLoading || isTeamLoading || sessionStatus === "loading";
 
     const handleAddTask = async (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
@@ -135,7 +106,7 @@ export default function TasksPage() {
         description: formData.get("description"),
         dueDate: formData.get("dueDate"),
         projectId: projectId === "none" || projectId === "" ? null : projectId,
-        assigneeId: assigneeId === "none" ? null : assigneeId,
+        assigneeId: assigneeId === "none" || assigneeId === "" ? null : assigneeId,
         priority,
         status,
       };
@@ -149,7 +120,7 @@ export default function TasksPage() {
         if (res.ok) {
           toast.success("Task created!");
           setOpen(false);
-          fetchTasks();
+          mutateTasks();
           resetForm();
         } else {
           const json = await res.json();
@@ -172,7 +143,7 @@ export default function TasksPage() {
         description: formData.get("description"),
         dueDate: formData.get("dueDate"),
         projectId: projectId === "none" || projectId === "" ? null : projectId,
-        assigneeId: assigneeId === "none" ? null : assigneeId,
+        assigneeId: assigneeId === "none" || assigneeId === "" ? null : assigneeId,
         priority,
         status,
       };
@@ -187,7 +158,7 @@ export default function TasksPage() {
           toast.success("Task updated!");
           setEditOpen(false);
           setEditingTask(null);
-          fetchTasks();
+          mutateTasks();
           resetForm();
         } else {
           const json = await res.json();
@@ -206,7 +177,7 @@ export default function TasksPage() {
         const res = await fetch(`/api/tasks/${id}`, { method: "DELETE" });
         if (res.ok) {
           toast.success("Task deleted");
-          fetchTasks();
+          mutateTasks();
         } else {
           toast.error("Failed to delete task");
         }
@@ -224,7 +195,7 @@ export default function TasksPage() {
             });
             if (res.ok) {
                 toast.success("Status updated!");
-                fetchTasks();
+                mutateTasks();
             } else {
                 toast.error("Failed to update status");
             }
@@ -283,12 +254,12 @@ export default function TasksPage() {
                   )}
 
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Assign To</label>
+                    <label className="text-sm font-medium">Assign To User</label>
                     <Select value={assigneeId} onValueChange={setAssigneeId}>
                       <SelectTrigger><SelectValue placeholder="Select Team Member" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Unassigned</SelectItem>
-                        {users.map(u => (
+                        {users.map((u: any) => (
                           <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
                         ))}
                       </SelectContent>
@@ -377,28 +348,29 @@ export default function TasksPage() {
                 transition={{ delay: index * 0.05 }}
               >
                 <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 hover:shadow-md transition-shadow group relative cursor-pointer" onClick={() => { setSelectedTask(task); setDetailOpen(true); }}>
-                    {(role === "ADMIN" || role === "MANAGER") && (
-                        <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={(e) => { e.stopPropagation(); setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}>
-                                <Pencil className="w-4 h-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }}>
-                                <Trash2 className="w-4 h-4" />
-                            </Button>
-                        </div>
-                    )}
-                  
-                  <div className="mb-4 flex items-center justify-between">
+                  <div className="mb-4 flex items-start justify-between">
                     <Badge variant="outline" className={`rounded-xl px-3 py-1 font-medium border text-[10px]`}>
                       {task.priority}
                     </Badge>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setSelectedTask(task); setDetailOpen(true); }}
-                      className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-orange-500 transition-colors"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Comments</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                        {(role === "ADMIN" || role === "MANAGER") && (
+                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={(e) => { e.stopPropagation(); setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}>
+                                    <Pencil className="w-3.5 h-3.5" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }}>
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                </Button>
+                            </div>
+                        )}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setSelectedTask(task); setDetailOpen(true); }}
+                          className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-orange-500 transition-colors"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Comments</span>
+                        </button>
+                    </div>
                   </div>
                   
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2 line-clamp-1">{task.title}</h3>
@@ -508,12 +480,12 @@ export default function TasksPage() {
                     )}
 
                     <div className="space-y-2">
-                    <label className="text-sm font-medium">Assign To</label>
+                    <label className="text-sm font-medium">Assign To User</label>
                     <Select value={assigneeId} onValueChange={setAssigneeId}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
                         <SelectItem value="none">Unassigned</SelectItem>
-                        {users.map(u => (
+                        {users.map((u: any) => (
                             <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
                         ))}
                         </SelectContent>

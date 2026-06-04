@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import useSWR from "swr";
+import { useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -34,6 +35,8 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "@/components/ThemeProvider";
 
+const fetcher = (url: string) => fetch(url).then((res) => res.json());
+
 interface Summary {
   totalProjects: number;
   totalTasks: number;
@@ -52,25 +55,20 @@ export default function Dashboard() {
   const role = (session?.user as any)?.role;
   const userName = session?.user?.name || "Admin";
   
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { data: summaryResponse, isLoading: isSummaryLoading } = useSWR(
+    status === "authenticated" && role !== "TEAM_MEMBER" ? "/api/report/summary" : null,
+    fetcher,
+    { revalidateOnFocus: false }
+  );
+
+  const summary = summaryResponse?.data;
+  const loading = isSummaryLoading || status === "loading";
 
   useEffect(() => {
-    // Wait until session is fully loaded before doing anything
     if (status === "loading") return;
-
     if (role === 'TEAM_MEMBER') {
       router.push('/tasks');
-      return;
     }
-
-    setLoading(true);
-    fetch("/api/report/summary")
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.data) setSummary(json.data);
-      })
-      .finally(() => setLoading(false));
   }, [role, router, status]);
 
   // Show skeleton while session is loading OR while fetching data

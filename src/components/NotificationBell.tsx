@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Bell, Check, CheckCheck, X, MessageSquare, ClipboardList } from "lucide-react";
+import { Bell, Check, CheckCheck, X, MessageSquare, ClipboardList, Trash2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSession } from "next-auth/react";
 
@@ -92,6 +92,15 @@ export function NotificationBell() {
     setLoading(false);
   };
 
+  const clearAll = async () => {
+    setLoading(true);
+    setNotifications([]);
+    await fetch("/api/notifications", {
+      method: "DELETE",
+    });
+    setLoading(false);
+  };
+
   const handleOpen = () => {
     setOpen((prev) => !prev);
     if (!open) fetchNotifications();
@@ -129,7 +138,7 @@ export function NotificationBell() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="absolute right-0 top-12 w-[360px] max-h-[500px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-black/10 flex flex-col z-50 overflow-hidden"
+            className="absolute right-0 top-12 w-[340px] sm:w-[420px] max-h-[500px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl shadow-black/10 flex flex-col z-50 overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
@@ -145,11 +154,21 @@ export function NotificationBell() {
                 )}
               </div>
               <div className="flex items-center gap-2">
+                {notifications.length > 0 && (
+                  <button
+                    onClick={clearAll}
+                    disabled={loading}
+                    className="text-[11px] text-rose-500 hover:text-rose-600 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Clear all
+                  </button>
+                )}
                 {unreadCount > 0 && (
                   <button
                     onClick={markAllRead}
                     disabled={loading}
-                    className="text-[11px] text-orange-500 hover:text-orange-600 font-semibold flex items-center gap-1 transition-colors"
+                    className="text-[11px] text-orange-500 hover:text-orange-600 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     Mark all read
