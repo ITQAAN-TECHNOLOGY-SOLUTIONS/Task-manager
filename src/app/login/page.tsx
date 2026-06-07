@@ -42,7 +42,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center relative overflow-hidden bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen w-full flex items-center justify-center relative overflow-hidden bg-white dark:bg-slate-950">
       {/* Dynamic Background Elements */}
       <div className="absolute inset-0 overflow-hidden">
         <div className="absolute top-0 left-1/4 w-96 h-96 bg-lime-400/20 rounded-full blur-3xl -translate-y-1/2" />
@@ -84,9 +84,10 @@ export default function LoginPage() {
                 <Input
                   id="email"
                   type="email"
+                  placeholder="name@example.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="pl-10 h-12 bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 focus:ring-lime-500/50 transition-all font-medium"
+                  className="pl-10 h-12 bg-white dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 focus:ring-lime-500/50 transition-all font-medium"
                   required
                 />
               </div>
@@ -109,9 +110,10 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   type="password"
+                  placeholder="••••••••"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="pl-10 h-12 bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 focus:ring-lime-500/50 transition-all font-medium"
+                  className="pl-10 h-12 bg-white dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 focus:ring-lime-500/50 transition-all font-medium"
                   required
                 />
               </div>
@@ -132,17 +134,6 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-8 text-center">
-            <p className="text-slate-500 dark:text-slate-400">
-              Don't have an account?{" "}
-              <Link
-                href="/register"
-                className="font-semibold text-slate-900 dark:text-white hover:text-emerald-500 dark:hover:text-emerald-400 transition-colors"
-              >
-                Sign up
-              </Link>
-            </p>
-          </div>
         </div>
       </motion.div>
     </div>
