@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireAuth } from "@/lib/api";
 
-export async function GET(request: Request) {
+export async function GET() {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
 
@@ -15,6 +15,7 @@ export async function GET(request: Request) {
           select: { members: true },
         },
       },
+      orderBy: { name: "asc" },
     });
 
     return jsonOk({ data: teams });

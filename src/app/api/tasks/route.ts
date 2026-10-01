@@ -22,6 +22,12 @@ export async function GET(request: Request) {
     const assigneeId = searchParams.get("assigneeId")?.trim();
     const dueFrom = parseDate(searchParams.get("dueFrom"));
     const dueTo = parseDate(searchParams.get("dueTo"));
+    const requestedPage = Number.parseInt(searchParams.get("page") || "1", 10);
+    const requestedPageSize = Number.parseInt(searchParams.get("pageSize") || "10", 10);
+    const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const pageSize = Number.isFinite(requestedPageSize)
+      ? Math.min(100, Math.max(1, requestedPageSize))
+      : 10;
 
     if (status && !isEnumValue(Status, status)) {
       return jsonError("Invalid status value", 400);
@@ -34,8 +40,7 @@ export async function GET(request: Request) {
     const normalizedStatus = status as (typeof Status)[keyof typeof Status] | undefined;
     const normalizedPriority = priority as (typeof Priority)[keyof typeof Priority] | undefined;
 
-    const tasks = await db.task.findMany({
-      where: {
+    const where = {
         ...(q
           ? {
               OR: [
@@ -46,8 +51,14 @@ export async function GET(request: Request) {
           : {}),
         ...(normalizedStatus ? { status: normalizedStatus } : {}),
         ...(normalizedPriority ? { priority: normalizedPriority } : {}),
-        ...(projectId ? { projectId } : {}),
-        ...(auth.user.role === "TEAM_MEMBER" ? { assigneeId: auth.user.id } : assigneeId ? { assigneeId } : {}),
+        ...(projectId === "none" ? { projectId: null } : projectId ? { projectId } : {}),
+        ...(auth.user.role === "TEAM_MEMBER"
+          ? { assigneeId: auth.user.id }
+          : assigneeId === "none"
+            ? { assigneeId: null }
+            : assigneeId
+              ? { assigneeId }
+              : {}),
         ...(dueFrom || dueTo
           ? {
               dueDate: {
@@ -56,7 +67,14 @@ export async function GET(request: Request) {
               },
             }
           : {}),
-      },
+    };
+
+    const total = await db.task.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const currentPage = Math.min(page, totalPages);
+
+    const tasks = await db.task.findMany({
+      where,
       include: {
         project: {
           select: {
@@ -74,10 +92,20 @@ export async function GET(request: Request) {
           },
         },
       },
-      orderBy: [{ dueDate: "asc" }, { title: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { title: "asc" }],
+      skip: (currentPage - 1) * pageSize,
+      take: pageSize,
     });
 
-    return jsonOk({ data: tasks });
+    return jsonOk({
+      data: tasks,
+      pagination: {
+        page: currentPage,
+        pageSize,
+        total,
+        totalPages,
+      },
+    });
   } catch (error) {
     console.error("GET /api/tasks error", error);
     return jsonError("Failed to fetch tasks", 500);

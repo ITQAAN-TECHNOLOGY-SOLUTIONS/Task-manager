@@ -10,6 +10,7 @@ export async function GET(request: Request) {
     const q = searchParams.get("q")?.trim();
     const status = searchParams.get("status")?.trim();
     const clientId = searchParams.get("clientId")?.trim();
+    const assigneeId = searchParams.get("assigneeId")?.trim();
 
     const projects = await db.project.findMany({
       where: {
@@ -18,11 +19,18 @@ export async function GET(request: Request) {
               OR: [
                 { name: { contains: q } },
                 { description: { contains: q } },
+                { client: { name: { contains: q } } },
+                { tasks: { some: { title: { contains: q } } } },
               ],
             }
           : {}),
         ...(status ? { status } : {}),
-        ...(clientId ? { clientId } : {}),
+        ...(clientId === "none" ? { clientId: null } : clientId ? { clientId } : {}),
+        ...(assigneeId === "none"
+          ? { tasks: { none: { assigneeId: { not: null } } } }
+          : assigneeId
+            ? { tasks: { some: { assigneeId } } }
+            : {}),
       },
       include: {
         client: {
@@ -32,12 +40,27 @@ export async function GET(request: Request) {
             email: true,
           },
         },
+        tasks: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            assignee: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+              },
+            },
+          },
+        },
         _count: {
           select: {
             tasks: true,
           },
         },
       },
+      orderBy: { updatedAt: "desc" },
     });
 
     return jsonOk({ data: projects });
@@ -58,12 +81,16 @@ export async function POST(request: Request) {
     const body = await request.json();
     const name = body?.name?.trim();
     const description = body?.description?.trim();
-    const status = body?.status?.trim() || "Active";
+    const status = body?.status?.trim() || "PLANNED";
     const clientId = body?.clientId?.trim() || null;
     const budget = parseFloat(body?.budget) || 0;
 
     if (!name) {
       return jsonError("name is required", 400);
+    }
+
+    if (budget < 0) {
+      return jsonError("Budget cannot be negative", 400);
     }
 
     if (clientId) {

@@ -27,6 +27,7 @@ export const translations = {
     language: "Language",
     primary_color: "Primary Color",
     system_guide: "System Guide",
+    search_placeholder: "Search anything...",
   },
   so: {
     dashboard: "Dashboard-ka",
@@ -56,6 +57,7 @@ export const translations = {
     language: "Luqadda",
     primary_color: "Midabka Koowaad",
     system_guide: "Hagaha System-ka",
+    search_placeholder: "Wax walba raadi...",
   }
 };
 

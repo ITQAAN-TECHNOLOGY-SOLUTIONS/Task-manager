@@ -45,12 +45,21 @@ export async function PATCH(request: Request, context: RouteContext) {
     const body = await request.json();
     const name = body?.name?.trim();
     const email = body?.email?.trim()?.toLowerCase();
+    const phone = body?.phone;
+    const address = body?.address;
+
+    if (email) {
+      const existing = await db.client.findFirst({ where: { email, NOT: { id } }, select: { id: true } });
+      if (existing) return jsonError("A client with this email already exists", 409);
+    }
 
     const updated = await db.client.update({
       where: { id },
       data: {
         ...(name ? { name } : {}),
         ...(email ? { email } : {}),
+        ...(phone !== undefined ? { phone: phone?.trim() || null } : {}),
+        ...(address !== undefined ? { address: address?.trim() || null } : {}),
       },
     });
 
@@ -68,6 +77,15 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
   try {
     const { id } = await context.params;
+
+    const linked = await db.client.findUnique({
+      where: { id },
+      select: { _count: { select: { projects: true, finances: true } } },
+    });
+    if (!linked) return jsonError("Client not found", 404);
+    if (linked._count.projects || linked._count.finances) {
+      return jsonError("Remove this client from linked projects and finance records before deleting", 409);
+    }
 
     await db.client.delete({ where: { id } });
 

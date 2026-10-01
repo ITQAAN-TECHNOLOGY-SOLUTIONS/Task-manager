@@ -1,576 +1,408 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
 import useSWR from "swr";
-
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
-
-import { motion } from "framer-motion";
 import {
-  Search,
-  Plus,
-  Filter,
-  MoreVertical,
-  Calendar,
-  Clock,
-  CheckCircle2,
-  Circle,
-  AlertCircle,
-  LayoutGrid,
-  List,
-  Check,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  FilterX,
+  MoreHorizontal,
   Pencil,
+  Plus,
+  Search,
   Trash2,
-  MessageSquare,
-  Users,
-  KanbanSquare,
 } from "lucide-react";
+import { toast } from "react-toastify";
+import { TaskDetailModal } from "@/components/TaskDetailModal";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useSession } from "next-auth/react";
-import { toast } from "react-toastify";
-import { TaskDetailModal } from "@/components/TaskDetailModal";
-import { KanbanBoard } from "@/components/KanbanBoard";
+import { Textarea } from "@/components/ui/textarea";
+
+const fetcher = (url: string) => fetch(url).then((response) => response.json());
+
+type TaskStatus = "PENDING" | "IN_PROGRESS" | "COMPLETED";
+type TaskPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
 interface Task {
   id: string;
   title: string;
-  description: string;
-  status: string;
-  priority: string;
-  dueDate: string;
-  assignee?: { id: string; name: string; email: string };
-  assigneeId?: string;
-  project?: { id: string; name: string };
-  projectId?: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate?: string | null;
+  createdAt: string;
+  assignee?: { id: string; name: string; email: string } | null;
+  project?: { id: string; name: string; status: string } | null;
 }
 
-interface Project {
+interface ProjectOption {
   id: string;
   name: string;
 }
 
-interface User {
+interface StaffOption {
   id: string;
   name: string;
+  email: string;
+  role: string;
+}
+
+interface Pagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+const EMPTY_TASKS: Task[] = [];
+const EMPTY_PROJECTS: ProjectOption[] = [];
+const EMPTY_STAFF: StaffOption[] = [];
+
+const statusLabels: Record<TaskStatus, string> = {
+  PENDING: "Pending",
+  IN_PROGRESS: "In Progress",
+  COMPLETED: "Complete",
+};
+
+const statusStyles: Record<TaskStatus, string> = {
+  PENDING: "bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300",
+  IN_PROGRESS: "bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300",
+  COMPLETED: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+};
+
+const priorityStyles: Record<TaskPriority, string> = {
+  LOW: "text-slate-600 bg-slate-100 dark:bg-slate-800 dark:text-slate-300",
+  MEDIUM: "text-amber-700 bg-amber-50 dark:bg-amber-500/10 dark:text-amber-300",
+  HIGH: "text-orange-700 bg-orange-50 dark:bg-orange-500/10 dark:text-orange-300",
+  CRITICAL: "text-red-700 bg-red-50 dark:bg-red-500/10 dark:text-red-300",
+};
+
+function taskCode(id: string) {
+  return `TSK-${id.replaceAll("-", "").slice(0, 6).toUpperCase()}`;
+}
+
+function initials(name: string) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+}
+
+function taskProgress(status: TaskStatus) {
+  if (status === "COMPLETED") return 100;
+  if (status === "IN_PROGRESS") return 50;
+  return 0;
+}
+
+async function responseError(response: Response, fallback: string) {
+  try {
+    const body = await response.json();
+    return body.error || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export default function TasksPage() {
-    const { data: session, status: sessionStatus } = useSession();
-    const role = (session?.user as any)?.role;
-    const currentUserId = (session?.user as any)?.id;
+  const { data: session } = useSession();
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const canManage = role === "ADMIN" || role === "MANAGER";
+  const canDelete = role === "ADMIN";
 
-    const [open, setOpen] = useState(false);
-    const [editOpen, setEditOpen] = useState(false);
-    const [creating, setCreating] = useState(false);
-    const [editingTask, setEditingTask] = useState<Task | null>(null);
-    const [viewMode, setViewMode] = useState<"grid" | "kanban">("grid");
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [priorityFilter, setPriorityFilter] = useState("ALL");
+  const [assigneeFilter, setAssigneeFilter] = useState("ALL");
+  const [projectFilter, setProjectFilter] = useState("ALL");
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
 
-    const [projectId, setProjectId] = useState("");
-    const [assigneeId, setAssigneeId] = useState("");
-    const [priority, setPriority] = useState("MEDIUM");
-    const [status, setStatus] = useState("PENDING");
-    
-    // For Team Member Status Updates
-    const [pendingStatus, setPendingStatus] = useState<Record<string, string>>({});
-    const [updatingStatus, setUpdatingStatus] = useState<Record<string, boolean>>({});
+  const queryUrl = useMemo(() => {
+    const parameters = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (deferredSearch.trim()) parameters.set("q", deferredSearch.trim());
+    if (statusFilter !== "ALL") parameters.set("status", statusFilter);
+    if (priorityFilter !== "ALL") parameters.set("priority", priorityFilter);
+    if (assigneeFilter !== "ALL") parameters.set("assigneeId", assigneeFilter === "UNASSIGNED" ? "none" : assigneeFilter);
+    if (projectFilter !== "ALL") parameters.set("projectId", projectFilter === "UNASSIGNED" ? "none" : projectFilter);
+    return `/api/tasks?${parameters.toString()}`;
+  }, [assigneeFilter, deferredSearch, page, pageSize, priorityFilter, projectFilter, statusFilter]);
 
-    // For Task Detail / Comments Modal
-    const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-    const [detailOpen, setDetailOpen] = useState(false);
+  const { data: tasksResponse, mutate: mutateTasks, isLoading } = useSWR(queryUrl, fetcher, { keepPreviousData: true, revalidateOnFocus: false });
+  const { data: projectsResponse } = useSWR(canManage ? "/api/projects" : null, fetcher, { revalidateOnFocus: false });
+  const { data: staffResponse } = useSWR(canManage ? "/api/team" : null, fetcher, { revalidateOnFocus: false });
 
-    const { data: tasksRes, mutate: mutateTasks, isLoading: isTasksLoading } = useSWR("/api/tasks", fetcher, { revalidateOnFocus: false });
-    const { data: projRes, isLoading: isProjLoading } = useSWR(role === "ADMIN" ? "/api/projects" : null, fetcher, { revalidateOnFocus: false });
-    const { data: teamRes, isLoading: isTeamLoading } = useSWR(role === "ADMIN" || role === "MANAGER" ? "/api/team" : null, fetcher, { revalidateOnFocus: false });
+  const tasks = (tasksResponse?.data as Task[] | undefined) ?? EMPTY_TASKS;
+  const projects = (projectsResponse?.data as ProjectOption[] | undefined) ?? EMPTY_PROJECTS;
+  const staff = (staffResponse?.data as StaffOption[] | undefined) ?? EMPTY_STAFF;
+  const pagination = (tasksResponse?.pagination as Pagination | undefined) ?? { page, pageSize, total: 0, totalPages: 1 };
 
-    const tasks = tasksRes?.data || [];
-    const projects = projRes?.data || [];
-    const users = teamRes?.data || [];
-    const loading = isTasksLoading || isProjLoading || isTeamLoading || sessionStatus === "loading";
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState("none");
+  const [selectedAssigneeId, setSelectedAssigneeId] = useState("none");
+  const [selectedPriority, setSelectedPriority] = useState<TaskPriority>("MEDIUM");
+  const [selectedStatus, setSelectedStatus] = useState<TaskStatus>("PENDING");
+  const [saving, setSaving] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
 
-    const handleAddTask = async (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      setCreating(true);
-      const formData = new FormData(e.currentTarget);
-      const body = {
-        title: formData.get("title"),
-        description: formData.get("description"),
-        dueDate: formData.get("dueDate"),
-        projectId: projectId === "none" || projectId === "" ? null : projectId,
-        assigneeId: assigneeId === "none" || assigneeId === "" ? null : assigneeId,
-        priority,
-        status,
-      };
+  const hasFilters = Boolean(search) || statusFilter !== "ALL" || priorityFilter !== "ALL" || assigneeFilter !== "ALL" || projectFilter !== "ALL";
 
-      try {
-        const res = await fetch("/api/tasks", {
-          method: "POST",
-          body: JSON.stringify(body),
-          headers: { "Content-Type": "application/json" },
-        });
-        if (res.ok) {
-          toast.success("Task created!");
-          setOpen(false);
-          mutateTasks();
-          resetForm();
-        } else {
-          const json = await res.json();
-          toast.error(json.error || "Failed to create task");
-        }
-      } catch (error) {
-        toast.error("Network error");
-      } finally {
-        setCreating(false);
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("ALL");
+    setPriorityFilter("ALL");
+    setAssigneeFilter("ALL");
+    setProjectFilter("ALL");
+    setPage(1);
+  };
+
+  const openCreateTask = () => {
+    setEditingTask(null);
+    setSelectedProjectId("none");
+    setSelectedAssigneeId("none");
+    setSelectedPriority("MEDIUM");
+    setSelectedStatus("PENDING");
+    setTaskDialogOpen(true);
+  };
+
+  const openEditTask = (task: Task) => {
+    setEditingTask(task);
+    setSelectedProjectId(task.project?.id || "none");
+    setSelectedAssigneeId(task.assignee?.id || "none");
+    setSelectedPriority(task.priority);
+    setSelectedStatus(task.status);
+    setTaskDialogOpen(true);
+  };
+
+  const handleTaskSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    const formData = new FormData(event.currentTarget);
+    const body = {
+      title: formData.get("title"),
+      description: formData.get("description"),
+      dueDate: formData.get("dueDate"),
+      projectId: selectedProjectId === "none" ? null : selectedProjectId,
+      assigneeId: selectedAssigneeId === "none" ? null : selectedAssigneeId,
+      priority: selectedPriority,
+      status: selectedStatus,
+    };
+
+    try {
+      const response = await fetch(editingTask ? `/api/tasks/${editingTask.id}` : "/api/tasks", {
+        method: editingTask ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not save task"));
+        return;
       }
-    };
+      toast.success(editingTask ? "Task updated" : "Task created");
+      setTaskDialogOpen(false);
+      setEditingTask(null);
+      if (!editingTask && page !== 1) setPage(1);
+      else await mutateTasks();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const handleEditTask = async (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      if (!editingTask) return;
-      setCreating(true);
-      const formData = new FormData(e.currentTarget);
-      const body = {
-        title: formData.get("title"),
-        description: formData.get("description"),
-        dueDate: formData.get("dueDate"),
-        projectId: projectId === "none" || projectId === "" ? null : projectId,
-        assigneeId: assigneeId === "none" || assigneeId === "" ? null : assigneeId,
-        priority,
-        status,
-      };
-
-      try {
-        const res = await fetch(`/api/tasks/${editingTask.id}`, {
-          method: "PATCH",
-          body: JSON.stringify(body),
-          headers: { "Content-Type": "application/json" },
-        });
-        if (res.ok) {
-          toast.success("Task updated!");
-          setEditOpen(false);
-          setEditingTask(null);
-          mutateTasks();
-          resetForm();
-        } else {
-          const json = await res.json();
-          toast.error(json.error || "Failed to update task");
-        }
-      } catch (error) {
-        toast.error("Network error");
-      } finally {
-        setCreating(false);
+  const handleDeleteTask = async (task: Task) => {
+    if (!confirm(`Delete ${task.title}?`)) return;
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not delete task"));
+        return;
       }
-    };
+      toast.success("Task deleted");
+      if (tasks.length === 1 && page > 1) setPage((current) => current - 1);
+      else await mutateTasks();
+    } catch {
+      toast.error("Network error");
+    }
+  };
 
-    const handleDeleteTask = async (id: string) => {
-      if (!confirm("Are you sure you want to delete this task?")) return;
-      try {
-        const res = await fetch(`/api/tasks/${id}`, { method: "DELETE" });
-        if (res.ok) {
-          toast.success("Task deleted");
-          mutateTasks();
-        } else {
-          toast.error("Failed to delete task");
-        }
-      } catch (error) {
-        toast.error("Network error");
+  const handleStatusUpdate = async (task: Task, status: TaskStatus) => {
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not update status"));
+        return;
       }
-    };
+      toast.success("Task status updated");
+      await mutateTasks();
+    } catch {
+      toast.error("Network error");
+    }
+  };
 
-    const handleUpdateStatus = async (taskId: string, newStatus: string) => {
-        try {
-            const res = await fetch(`/api/tasks/${taskId}`, {
-                method: "PATCH",
-                body: JSON.stringify({ status: newStatus }),
-                headers: { "Content-Type": "application/json" },
-            });
-            if (res.ok) {
-                toast.success("Status updated!");
-                mutateTasks();
-            } else {
-                toast.error("Failed to update status");
-            }
-        } catch (error) {
-            toast.error("Network error");
-        }
-    };
+  return (
+    <div className="space-y-6 pb-8">
+      <header>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Tasks Management</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Manage, filter and track all tasks in one place.</p>
+      </header>
 
-    const resetForm = () => {
-        setProjectId("");
-        setAssigneeId("");
-        setPriority("MEDIUM");
-        setStatus("PENDING");
-    };
-
-    return (
-      <div className="p-8 max-w-[1600px] mx-auto space-y-8 animate-in fade-in duration-500">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div>
-            <h1 className="text-4xl font-bold text-slate-900 dark:text-white">Active Tasks</h1>
-            <p className="text-slate-500 dark:text-slate-400 mt-1">
-                {role === "TEAM_MEMBER" ? "Tasks assigned to you" : "Manage and track your team's progress"}
-            </p>
-          </div>
-          
-          <div className="flex items-center gap-3">
-            <div className="flex bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl">
-              <button 
-                onClick={() => setViewMode("grid")} 
-                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all ${viewMode === "grid" ? "bg-white dark:bg-slate-900 text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
-              >
-                <LayoutGrid className="w-4 h-4" /> Grid
-              </button>
-              <button 
-                onClick={() => setViewMode("kanban")} 
-                className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition-all ${viewMode === "kanban" ? "bg-white dark:bg-slate-900 text-orange-600 shadow-sm" : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"}`}
-              >
-                <KanbanSquare className="w-4 h-4" /> Board
-              </button>
+      <Card className="gap-0 overflow-hidden rounded-xl border-slate-200/80 bg-white py-0 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="space-y-3 border-b border-slate-100 p-4 dark:border-slate-800">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-slate-500">Show</span>
+              <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}>
+                <SelectTrigger className="h-9 w-20"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="5">5</SelectItem><SelectItem value="10">10</SelectItem><SelectItem value="25">25</SelectItem><SelectItem value="50">50</SelectItem></SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); setPage(1); }}>
+                <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="ALL">All statuses</SelectItem><SelectItem value="PENDING">Pending</SelectItem><SelectItem value="IN_PROGRESS">In progress</SelectItem><SelectItem value="COMPLETED">Completed</SelectItem></SelectContent>
+              </Select>
+              {canManage && (
+                <Select value={assigneeFilter} onValueChange={(value) => { setAssigneeFilter(value); setPage(1); }}>
+                  <SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="ALL">All users</SelectItem><SelectItem value="UNASSIGNED">Unassigned</SelectItem>{staff.map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
             </div>
-
-            {role !== "TEAM_MEMBER" && (
-              <Dialog open={open} onOpenChange={setOpen}>
-                <DialogTrigger asChild>
-                  <Button className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20 rounded-xl px-6 h-12">
-                    <Plus className="w-5 h-5 mr-2" />
-                    New Task
-                  </Button>
-                </DialogTrigger>
-                <DialogContent className="max-w-md">
-                <DialogHeader>
-                  <DialogTitle>Create New Task</DialogTitle>
-                </DialogHeader>
-                <form onSubmit={handleAddTask} className="space-y-4 pt-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Task Title</label>
-                    <Input name="title" placeholder="What needs to be done?" required />
-                  </div>
-                  
-                  {role === "ADMIN" && (
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Project</label>
-                        <Select value={projectId} onValueChange={setProjectId}>
-                        <SelectTrigger><SelectValue placeholder="Select Project (Optional)" /></SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="none">No Project</SelectItem>
-                            {projects.map(p => (
-                            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                            ))}
-                        </SelectContent>
-                        </Select>
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Assign To User</label>
-                    <Select value={assigneeId} onValueChange={setAssigneeId}>
-                      <SelectTrigger><SelectValue placeholder="Select Team Member" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Unassigned</SelectItem>
-                        {users.map((u: any) => (
-                          <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Priority</label>
-                      <Select value={priority} onValueChange={setPriority}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="LOW">Low</SelectItem>
-                          <SelectItem value="MEDIUM">Medium</SelectItem>
-                          <SelectItem value="HIGH">High</SelectItem>
-                          <SelectItem value="CRITICAL">Critical</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Status</label>
-                      <Select value={status} onValueChange={setStatus}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PENDING">Pending</SelectItem>
-                          <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
-                          <SelectItem value="COMPLETED">Completed</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Due Date</label>
-                    <Input name="dueDate" type="date" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Description</label>
-                    <Input name="description" placeholder="Optional details..." />
-                  </div>
-
-                  <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
-                    {creating ? "Creating..." : "Create Task"}
-                  </Button>
-                </form>
-              </DialogContent>
-            </Dialog>
-          )}
-        </div>
-      </div>
-
-      {/* Task Grid/List */}
-        {(sessionStatus === "loading" || loading) ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {[1,2,3,4,5,6].map((i) => (
-              <div key={i} className="animate-pulse bg-white dark:bg-slate-900 rounded-3xl p-6 space-y-4 border border-slate-100 dark:border-slate-800">
-                <div className="flex justify-between">
-                  <div className="h-6 w-20 bg-slate-100 dark:bg-slate-800 rounded-full" />
-                  <div className="h-6 w-16 bg-slate-100 dark:bg-slate-800 rounded-full" />
-                </div>
-                <div className="h-5 w-3/4 bg-slate-200 dark:bg-slate-700 rounded-lg" />
-                <div className="h-4 w-full bg-slate-100 dark:bg-slate-800 rounded-lg" />
-                <div className="h-4 w-2/3 bg-slate-100 dark:bg-slate-800 rounded-lg" />
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between">
-                  <div className="h-8 w-8 bg-slate-100 dark:bg-slate-800 rounded-full" />
-                  <div className="h-6 w-24 bg-slate-100 dark:bg-slate-800 rounded-full" />
-                </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="relative sm:w-72">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search tasks..." className="h-9 bg-slate-50 pl-9 dark:bg-slate-950" />
               </div>
-            ))}
+              {canManage && <Button className="h-9 bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreateTask}><Plus className="h-4 w-4" /> Create task</Button>}
+            </div>
           </div>
-        ) : tasks.length === 0 ? (
-          <Card className="p-20 text-center border-dashed border-2 border-slate-200 dark:border-slate-800 rounded-3xl">
-            <Circle className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-            <h2 className="text-xl font-bold text-slate-400">No tasks found yet</h2>
-            <p className="text-slate-500 mt-2">
-                {role === "TEAM_MEMBER" ? "You don't have any tasks assigned." : "Create your first task to get started!"}
-            </p>
-          </Card>
-        ) : viewMode === "grid" ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {tasks.map((task, index) => (
-              <motion.div
-                key={task.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.05 }}
-              >
-                <Card className="p-6 border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900 hover:shadow-md transition-shadow group relative cursor-pointer" onClick={() => { setSelectedTask(task); setDetailOpen(true); }}>
-                  <div className="mb-4 flex items-start justify-between">
-                    <Badge variant="outline" className={`rounded-xl px-3 py-1 font-medium border text-[10px]`}>
-                      {task.priority}
-                    </Badge>
-                    <div className="flex items-center gap-2">
-                        {(role === "ADMIN" || role === "MANAGER") && (
-                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={(e) => { e.stopPropagation(); setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}>
-                                    <Pencil className="w-3.5 h-3.5" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); handleDeleteTask(task.id); }}>
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                </Button>
-                            </div>
-                        )}
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setSelectedTask(task); setDetailOpen(true); }}
-                          className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-orange-500 transition-colors"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Comments</span>
-                        </button>
-                    </div>
-                  </div>
-                  
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2 line-clamp-1">{task.title}</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 line-clamp-2">
-                      {task.project?.name && <span className="text-orange-500 font-bold block mb-1">[{task.project.name.toUpperCase()}]</span>}
-                      {task.description || "No description provided."}
-                  </p>
-                  
-                  <div className="flex items-center gap-4 mb-6">
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-medium">
-                          <Calendar className="w-3.5 h-3.5 text-blue-500" />
-                          {task.dueDate ? new Date(task.dueDate).toLocaleDateString() : "No date set"}
-                      </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      {task.assignee ? (
-                          <>
-                              <Avatar className="w-8 h-8 ring-2 ring-white dark:ring-slate-800">
-                                  <AvatarFallback className="bg-slate-100 text-[10px]">{task.assignee.name[0]}</AvatarFallback>
-                              </Avatar>
-                              <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300">{task.assignee.name}</span>
-                          </>
-                      ) : (
-                          <span className="text-[10px] text-slate-400 italic">Unassigned</span>
-                      )}
-                    </div>
-                    {role === "TEAM_MEMBER" ? (
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                        <Select 
-                          value={pendingStatus[task.id] || task.status} 
-                          onValueChange={(val) => setPendingStatus(prev => ({ ...prev, [task.id]: val }))}
-                        >
-                            <SelectTrigger className="w-[110px] h-8 text-[10px] rounded-full border-slate-200">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="PENDING">Pending</SelectItem>
-                                <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
-                                <SelectItem value="COMPLETED">Completed</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        {(pendingStatus[task.id] && pendingStatus[task.id] !== task.status) && (
-                          <Button 
-                            size="icon" 
-                            className="h-8 w-8 bg-emerald-500 hover:bg-emerald-600 text-white rounded-full transition-all animate-in zoom-in"
-                            disabled={updatingStatus[task.id]}
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              setUpdatingStatus(prev => ({ ...prev, [task.id]: true }));
-                              await handleUpdateStatus(task.id, pendingStatus[task.id]);
-                              setUpdatingStatus(prev => ({ ...prev, [task.id]: false }));
-                              setPendingStatus(prev => {
-                                const next = { ...prev };
-                                delete next[task.id];
-                                return next;
-                              });
-                            }}
-                          >
-                            <Check className="w-4 h-4" />
-                          </Button>
-                        )}
-                      </div>
-                    ) : (
-                        <Badge className={`rounded-full px-3 py-1 border text-[10px] uppercase font-bold tracking-wider ${
-                            task.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 
-                            task.status === 'IN_PROGRESS' ? 'bg-blue-50 text-blue-600 border-blue-100' : 
-                            'bg-slate-50 text-slate-600 border-slate-100'
-                        }`}>
-                            {task.status}
-                        </Badge>
-                    )}
-                  </div>
-                </Card>
-              </motion.div>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={priorityFilter} onValueChange={(value) => { setPriorityFilter(value); setPage(1); }}>
+              <SelectTrigger className="h-8 w-40 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="ALL">All priorities</SelectItem><SelectItem value="LOW">Low</SelectItem><SelectItem value="MEDIUM">Medium</SelectItem><SelectItem value="HIGH">High</SelectItem><SelectItem value="CRITICAL">Critical</SelectItem></SelectContent>
+            </Select>
+            <Select value={projectFilter} onValueChange={(value) => { setProjectFilter(value); setPage(1); }}>
+              <SelectTrigger className="h-8 w-48 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="ALL">All projects</SelectItem><SelectItem value="UNASSIGNED">No project</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent>
+            </Select>
+            <Button variant="ghost" size="sm" className="h-8 text-xs" disabled={!hasFilters} onClick={clearFilters}><FilterX className="h-3.5 w-3.5" /> Clear filters</Button>
           </div>
-        ) : (
-          <KanbanBoard 
-            tasks={tasks}
-            role={role}
-            onUpdateStatus={handleUpdateStatus}
-            onEditTask={(task) => { setEditingTask(task); setProjectId(task.project?.id || ""); setAssigneeId(task.assignee?.id || "none"); setPriority(task.priority); setStatus(task.status); setEditOpen(true); }}
-            onDeleteTask={handleDeleteTask}
-            onViewComments={(task) => { setSelectedTask(task); setDetailOpen(true); }}
-          />
-        )}
+        </div>
 
-        {/* Edit Task Dialog */}
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Edit Task</DialogTitle>
-            </DialogHeader>
-            {editingTask && (
-                <form onSubmit={handleEditTask} className="space-y-4 pt-4">
-                    <div className="space-y-2">
-                    <label className="text-sm font-medium">Task Title</label>
-                    <Input name="title" defaultValue={editingTask.title} required />
-                    </div>
-                    
-                    {role === "ADMIN" && (
-                        <div className="space-y-2">
-                        <label className="text-sm font-medium">Project</label>
-                        <Select value={projectId || "none"} onValueChange={setProjectId}>
-                            <SelectTrigger><SelectValue placeholder="Select Project (Optional)" /></SelectTrigger>
-                            <SelectContent>
-                            <SelectItem value="none">No Project</SelectItem>
-                            {projects.map(p => (
-                                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                            ))}
-                            </SelectContent>
-                        </Select>
-                        </div>
-                    )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1120px] text-left">
+            <thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white">
+              <tr>
+                <th className="px-4 py-3.5">No.</th>
+                <th className="px-4 py-3.5">Task</th>
+                <th className="px-4 py-3.5">Assigned to</th>
+                <th className="px-4 py-3.5">Project</th>
+                <th className="px-4 py-3.5">Progress</th>
+                <th className="px-4 py-3.5">Deadline</th>
+                <th className="px-4 py-3.5">Status</th>
+                <th className="px-4 py-3.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {isLoading ? (
+                Array.from({ length: pageSize }).map((_, index) => <tr key={index} className="animate-pulse"><td colSpan={8} className="px-4 py-3"><div className="h-10 rounded-lg bg-slate-100 dark:bg-slate-800" /></td></tr>)
+              ) : tasks.length === 0 ? (
+                <tr><td colSpan={8} className="px-6 py-16 text-center"><p className="font-semibold text-slate-600 dark:text-slate-300">No tasks found</p><p className="mt-1 text-xs text-slate-400">Change the filters or create a new task.</p></td></tr>
+              ) : tasks.map((task, index) => {
+                const progress = taskProgress(task.status);
+                const overdue = Boolean(task.dueDate && new Date(task.dueDate) < new Date() && task.status !== "COMPLETED");
+                return (
+                  <tr key={task.id} className="text-sm transition-colors hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5">
+                    <td className="px-4 py-3.5"><p className="text-xs text-slate-400">{(pagination.page - 1) * pagination.pageSize + index + 1}</p><p className="mt-0.5 text-[9px] font-bold text-emerald-800 dark:text-emerald-400">{taskCode(task.id)}</p></td>
+                    <td className="max-w-64 px-4 py-3.5"><p className="truncate font-semibold text-slate-900 dark:text-white">{task.title}</p><span className={`mt-1 inline-flex rounded px-1.5 py-0.5 text-[9px] font-bold ${priorityStyles[task.priority]}`}>{task.priority}</span></td>
+                    <td className="px-4 py-3.5">
+                      {task.assignee ? <div className="flex items-center gap-2"><Avatar className="h-8 w-8"><AvatarFallback className="bg-emerald-100 text-[10px] font-bold text-emerald-800">{initials(task.assignee.name)}</AvatarFallback></Avatar><div><p className="max-w-40 truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{task.assignee.name}</p><p className="max-w-40 truncate text-[10px] text-slate-400">{task.assignee.email}</p></div></div> : <span className="text-xs text-slate-400">Unassigned</span>}
+                    </td>
+                    <td className="px-4 py-3.5"><p className="max-w-44 truncate text-xs font-semibold text-slate-700 dark:text-slate-300">{task.project?.name || "No project"}</p></td>
+                    <td className="px-4 py-3.5"><div className="flex items-center gap-2"><span className="w-8 text-xs font-semibold text-slate-600 dark:text-slate-300">{progress}%</span><div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-[#166534]" style={{ width: `${progress}%` }} /></div></div></td>
+                    <td className="px-4 py-3.5"><div className="flex items-start gap-2"><CalendarDays className={`mt-0.5 h-4 w-4 ${overdue ? "text-red-500" : "text-emerald-800"}`} /><div><p className={`text-xs font-semibold ${overdue ? "text-red-600" : "text-slate-700 dark:text-slate-300"}`}>{task.status === "COMPLETED" ? "Completed" : overdue ? "Overdue" : task.dueDate ? "Due" : "No deadline"}</p>{task.dueDate && <p className="mt-0.5 text-[10px] text-slate-400">{new Date(task.dueDate).toLocaleDateString()}</p>}</div></div></td>
+                    <td className="px-4 py-3.5">
+                      {role === "TEAM_MEMBER" ? (
+                        <Select value={task.status} onValueChange={(value) => handleStatusUpdate(task, value as TaskStatus)}><SelectTrigger className="h-8 w-36 text-[10px] font-bold"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PENDING">Pending</SelectItem><SelectItem value="IN_PROGRESS">In progress</SelectItem><SelectItem value="COMPLETED">Complete</SelectItem></SelectContent></Select>
+                      ) : <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset ${statusStyles[task.status]}`}>{statusLabels[task.status]}</span>}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="icon-sm" className="text-emerald-800" onClick={() => setSelectedTask(task)} title="View task"><Eye /></Button>
+                        {canManage && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => openEditTask(task)}><Pencil /> Edit task</DropdownMenuItem>{canDelete && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => handleDeleteTask(task)}><Trash2 /> Delete task</DropdownMenuItem></>}</DropdownMenuContent></DropdownMenu>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
 
-                    <div className="space-y-2">
-                    <label className="text-sm font-medium">Assign To User</label>
-                    <Select value={assigneeId} onValueChange={setAssigneeId}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                        <SelectItem value="none">Unassigned</SelectItem>
-                        {users.map((u: any) => (
-                            <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
-                        ))}
-                        </SelectContent>
-                    </Select>
-                    </div>
+        <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-400 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+          <span>{pagination.total ? `${(pagination.page - 1) * pagination.pageSize + 1}-${Math.min(pagination.page * pagination.pageSize, pagination.total)} of ${pagination.total}` : "0 tasks"}</span>
+          <div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" disabled={pagination.page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}><ChevronLeft /></Button><span className="rounded-md border border-slate-200 px-3 py-1.5 text-slate-600 dark:border-slate-700 dark:text-slate-300">{pagination.page} of {pagination.totalPages}</span><Button variant="outline" size="icon-sm" disabled={pagination.page >= pagination.totalPages} onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}><ChevronRight /></Button></div>
+        </div>
+      </Card>
 
-                    <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Priority</label>
-                        <Select value={priority} onValueChange={setPriority}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="LOW">Low</SelectItem>
-                            <SelectItem value="MEDIUM">Medium</SelectItem>
-                            <SelectItem value="HIGH">High</SelectItem>
-                            <SelectItem value="CRITICAL">Critical</SelectItem>
-                        </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Status</label>
-                        <Select value={status} onValueChange={setStatus}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="PENDING">Pending</SelectItem>
-                            <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
-                            <SelectItem value="COMPLETED">Completed</SelectItem>
-                        </SelectContent>
-                        </Select>
-                    </div>
-                    </div>
+      <Dialog open={taskDialogOpen} onOpenChange={(open) => { setTaskDialogOpen(open); if (!open) setEditingTask(null); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>{editingTask ? "Edit task" : "Create task"}</DialogTitle><DialogDescription>{editingTask ? "Update task details, assignment and status." : "Add a task and assign it to a project or staff member."}</DialogDescription></DialogHeader>
+          <TaskForm task={editingTask} projects={projects} staff={staff} projectId={selectedProjectId} setProjectId={setSelectedProjectId} assigneeId={selectedAssigneeId} setAssigneeId={setSelectedAssigneeId} priority={selectedPriority} setPriority={setSelectedPriority} status={selectedStatus} setStatus={setSelectedStatus} saving={saving} onSubmit={handleTaskSubmit} />
+        </DialogContent>
+      </Dialog>
 
-                    <div className="space-y-2">
-                    <label className="text-sm font-medium">Due Date</label>
-                    <Input name="dueDate" type="date" defaultValue={editingTask.dueDate ? new Date(editingTask.dueDate).toISOString().split('T')[0] : ""} />
-                    </div>
+      <TaskDetailModal task={selectedTask} open={Boolean(selectedTask)} onClose={() => setSelectedTask(null)} />
+    </div>
+  );
+}
 
-                    <div className="space-y-2">
-                    <label className="text-sm font-medium">Description</label>
-                    <Input name="description" defaultValue={editingTask.description || ""} />
-                    </div>
-
-                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
-                    {creating ? "Updating..." : "Update Task"}
-                    </Button>
-                </form>
-            )}
-          </DialogContent>
-        </Dialog>
-
-        {/* Task Detail & Comments Modal */}
-        <TaskDetailModal
-          task={selectedTask}
-          open={detailOpen}
-          onClose={() => { setDetailOpen(false); setSelectedTask(null); }}
-        />
-      </div>
-    );
+function TaskForm({ task, projects, staff, projectId, setProjectId, assigneeId, setAssigneeId, priority, setPriority, status, setStatus, saving, onSubmit }: {
+  task: Task | null;
+  projects: ProjectOption[];
+  staff: StaffOption[];
+  projectId: string;
+  setProjectId: (value: string) => void;
+  assigneeId: string;
+  setAssigneeId: (value: string) => void;
+  priority: TaskPriority;
+  setPriority: (value: TaskPriority) => void;
+  status: TaskStatus;
+  setStatus: (value: TaskStatus) => void;
+  saving: boolean;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="grid gap-4 pt-2 sm:grid-cols-2">
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Task title<Input name="title" defaultValue={task?.title} required /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Project<Select value={projectId} onValueChange={setProjectId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No project</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent></Select></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Assigned user<Select value={assigneeId} onValueChange={setAssigneeId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{staff.map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Priority<Select value={priority} onValueChange={(value) => setPriority(value as TaskPriority)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="LOW">Low</SelectItem><SelectItem value="MEDIUM">Medium</SelectItem><SelectItem value="HIGH">High</SelectItem><SelectItem value="CRITICAL">Critical</SelectItem></SelectContent></Select></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Status<Select value={status} onValueChange={(value) => setStatus(value as TaskStatus)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PENDING">Pending</SelectItem><SelectItem value="IN_PROGRESS">In progress</SelectItem><SelectItem value="COMPLETED">Completed</SelectItem></SelectContent></Select></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Deadline<Input name="dueDate" type="date" defaultValue={task?.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : ""} /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Description<Textarea name="description" rows={4} defaultValue={task?.description || ""} placeholder="Task instructions..." /></label>
+      <Button type="submit" disabled={saving} className="mt-1 bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : task ? "Save changes" : "Create task"}</Button>
+    </form>
+  );
 }

@@ -8,18 +8,27 @@ import {
   Palette, 
   Globe, 
   Camera,
-  Shield,
   Moon,
   Sun,
   Loader2,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  EyeOff,
+  Mail,
+  Phone,
+  FileText,
+  Check,
+  Sparkles,
+  ShieldCheck,
+  KeyRound,
+  ChevronRight,
+  Sliders
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useTheme } from "@/components/ThemeProvider";
@@ -28,9 +37,16 @@ import { toast } from "react-toastify";
 export default function SettingsPage() {
   const { theme, toggleTheme, language, setLanguage, primaryColor, setPrimaryColor, t } = useTheme();
   
+  const [activeTab, setActiveTab] = useState<"profile" | "security" | "notifications" | "appearance">("profile");
   const [userData, setUserData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingSecurity, setSavingSecurity] = useState(false);
+
+  // Password visibility states
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Profile Form State
   const [profileForm, setProfileForm] = useState({
@@ -48,6 +64,14 @@ export default function SettingsPage() {
     confirmPassword: ""
   });
 
+  // Notification Preferences State
+  const [notifications, setNotifications] = useState({
+    taskUpdates: true,
+    projectDeadlines: true,
+    teamComments: true,
+    systemAnnouncements: false,
+  });
+
   useEffect(() => {
     fetchUserData();
   }, []);
@@ -59,7 +83,7 @@ export default function SettingsPage() {
       const json = await res.json();
       if (json.data) {
         setUserData(json.data);
-        const nameParts = json.data.name.split(" ");
+        const nameParts = (json.data.name || "").split(" ");
         setProfileForm({
           firstName: nameParts[0] || "",
           lastName: nameParts.slice(1).join(" ") || "",
@@ -70,7 +94,7 @@ export default function SettingsPage() {
       }
     } catch (error) {
       console.error("Failed to fetch user data", error);
-      toast.error("Failed to load settings");
+      toast.error(language === 'so' ? "Waqti lagu soo rogi waayay xogta" : "Failed to load settings");
     } finally {
       setLoading(false);
     }
@@ -79,7 +103,7 @@ export default function SettingsPage() {
   const handleProfileUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      setSaving(true);
+      setSavingProfile(true);
       const res = await fetch("/api/user/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -100,18 +124,18 @@ export default function SettingsPage() {
     } catch (error) {
       toast.error("Something went wrong");
     } finally {
-      setSaving(false);
+      setSavingProfile(false);
     }
   };
 
   const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (securityForm.newPassword !== securityForm.confirmPassword) {
-      toast.error("Passwords don't match");
+      toast.error(language === 'so' ? "Siraha isma laha" : "Passwords do not match");
       return;
     }
     try {
-      setSaving(true);
+      setSavingSecurity(true);
       const res = await fetch("/api/user/password", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -130,382 +154,589 @@ export default function SettingsPage() {
     } catch (error) {
       toast.error("Something went wrong");
     } finally {
-      setSaving(false);
+      setSavingSecurity(false);
     }
   };
 
   if (loading) {
     return (
-      <div className="h-[60vh] flex flex-col items-center justify-center gap-4">
-        <Loader2 className="w-12 h-12 text-primary animate-spin" />
-        <p className="text-slate-500 font-bold uppercase tracking-widest text-xs">Loading User Settings...</p>
+      <div className="h-[65vh] flex flex-col items-center justify-center gap-4">
+        <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center">
+          <Loader2 className="w-7 h-7 text-emerald-700 dark:text-emerald-400 animate-spin" />
+        </div>
+        <p className="text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest text-xs">
+          {language === 'so' ? 'Soo rogeysa Settings-ka...' : 'Loading Settings...'}
+        </p>
       </div>
     );
   }
 
+  const userFullName = `${profileForm.firstName} ${profileForm.lastName}`.trim() || userData?.name || "User";
+  const userRole = ((userData?.role || "Member") as string).replaceAll("_", " ");
+
+  const navTabs = [
+    { id: "profile" as const, label: language === 'so' ? 'Profile-ka' : 'Profile', sub: 'Personal information', icon: User },
+    { id: "security" as const, label: language === 'so' ? 'Security-ga' : 'Security', sub: 'Password & credentials', icon: Lock },
+    { id: "notifications" as const, label: language === 'so' ? 'Ogeysiisyada' : 'Notifications', sub: 'Alerts & emails', icon: Bell },
+    { id: "appearance" as const, label: t("appearance"), sub: 'Theme & language', icon: Palette },
+  ];
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      {/* Header */}
-      <div>
-        <h1 className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter">
-          {language === 'so' ? 'Settings-ka' : 'Settings'}
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1 font-medium">Manage your account preferences and security</p>
+    <div className="max-w-7xl mx-auto space-y-6 pb-12">
+      
+      {/* 1. Header Title Section */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+            {language === 'so' ? 'Settings-ka' : 'Account Settings'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
+            {language === 'so' ? 'Maamul xogtaada, amniga, ogeysiisyada iyo muuqaalka dashboard-ka' : 'Manage your profile, security credentials, notifications and theme preferences'}
+          </p>
+        </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* Main Content Area */}
-        <div className="flex-1">
-          <Tabs defaultValue="profile" className="space-y-6">
-            <div className="bg-white dark:bg-slate-900 rounded-[2rem] p-2 shadow-sm border border-slate-100 dark:border-slate-800 w-full lg:w-fit overflow-x-auto">
-                <TabsList className="bg-transparent h-auto p-0 gap-2">
-                  <TabsTrigger 
-                    value="profile" 
-                    className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 py-3 rounded-2xl gap-2 font-black uppercase text-[10px] tracking-widest transition-all"
-                  >
-                    <User className="w-4 h-4" /> {language === 'so' ? 'Profile-ka' : 'Profile'}
-                  </TabsTrigger>
-                  <TabsTrigger 
-                    value="notifications"
-                    className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 py-3 rounded-2xl gap-2 font-black uppercase text-[10px] tracking-widest transition-all"
-                  >
-                    <Bell className="w-4 h-4" /> {language === 'so' ? 'Ogeysiisyada' : 'Notifications'}
-                  </TabsTrigger>
-                  <TabsTrigger 
-                    value="security"
-                    className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 py-3 rounded-2xl gap-2 font-black uppercase text-[10px] tracking-widest transition-all"
-                  >
-                    <Lock className="w-4 h-4" /> {language === 'so' ? 'Security-ga' : 'Security'}
-                  </TabsTrigger>
-                  <TabsTrigger 
-                    value="appearance"
-                    className="data-[state=active]:bg-primary/10 data-[state=active]:text-primary px-6 py-3 rounded-2xl gap-2 font-black uppercase text-[10px] tracking-widest transition-all"
-                  >
-                    <Palette className="w-4 h-4" /> {t("appearance")}
-                  </TabsTrigger>
-                </TabsList>
+      {/* 2. Top User Profile Card (Clean standalone banner) */}
+      <div className="relative overflow-hidden rounded-3xl bg-[#123c2d] p-6 sm:p-7 text-white shadow-xl border border-emerald-900">
+        <div className="absolute right-0 top-0 -mr-10 -mt-10 h-48 w-48 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
+        
+        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            <div className="relative group">
+              <Avatar className="h-16 w-16 sm:h-20 sm:w-20 border-2 border-white/20 shadow-lg rounded-2xl">
+                <AvatarImage src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${userFullName}`} />
+                <AvatarFallback className="bg-emerald-600 text-white text-xl font-bold rounded-2xl">
+                  {userFullName.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <button 
+                type="button" 
+                title={language === 'so' ? 'Baddal sawirka' : 'Change Avatar'}
+                className="absolute -bottom-1 -right-1 p-1.5 bg-emerald-500 text-white rounded-xl shadow hover:bg-emerald-400 transition-transform active:scale-95"
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </button>
             </div>
 
-            {/* Profile Tab */}
-            <TabsContent value="profile" className="space-y-6 mt-0">
-              <Card className="p-8 border-none shadow-2xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem]">
-                <h3 className="text-xl font-black text-slate-900 dark:text-white mb-8 tracking-tight">Personal Information</h3>
-                
-                <form onSubmit={handleProfileUpdate} className="flex flex-col md:flex-row gap-10 items-start">
-                  <div className="flex flex-col items-center gap-4">
-                    <div className="relative group cursor-pointer">
-                      <Avatar className="w-32 h-32 border-4 border-slate-50 dark:border-slate-800 shadow-xl">
-                        <AvatarImage src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${userData?.name}`} />
-                        <AvatarFallback className="bg-primary text-white text-3xl font-black">{userData?.name?.[0]}</AvatarFallback>
-                      </Avatar>
-                      <div className="absolute inset-0 bg-black/40 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                         <Camera className="w-8 h-8 text-white" />
-                      </div>
-                    </div>
-                    <Button type="button" variant="outline" className="rounded-2xl border-slate-200 dark:border-slate-800 font-bold text-xs uppercase tracking-widest px-6 h-12">Change Photo</Button>
-                  </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">{userFullName}</h2>
+                <Badge className="bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 uppercase text-[9px] font-bold px-2.5 py-0.5 rounded-full">
+                  {userRole}
+                </Badge>
+              </div>
+              <p className="text-emerald-100/70 text-xs sm:text-sm font-medium">{profileForm.email || userData?.email}</p>
+              <div className="flex items-center gap-1.5 pt-0.5 text-xs text-emerald-200/70 font-medium">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{language === 'so' ? 'Akoon Xaqiijisan' : 'Verified Account'}</span>
+              </div>
+            </div>
+          </div>
 
-                  <div className="flex-1 space-y-6 w-full">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">First Name</label>
-                        <Input 
-                          value={profileForm.firstName} 
-                          onChange={(e) => setProfileForm({...profileForm, firstName: e.target.value})}
-                          className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5 focus-visible:ring-2 focus-visible:ring-primary/50" 
-                        />
-                      </div>
-                      <div className="space-y-2">
-                         <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Last Name</label>
-                         <Input 
-                           value={profileForm.lastName} 
-                           onChange={(e) => setProfileForm({...profileForm, lastName: e.target.value})}
-                           className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5 focus-visible:ring-2 focus-visible:ring-primary/50" 
-                         />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Email Address</label>
-                        <Input 
-                          value={profileForm.email} 
-                          onChange={(e) => setProfileForm({...profileForm, email: e.target.value})}
-                          type="email" 
-                          className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5 focus-visible:ring-2 focus-visible:ring-primary/50" 
-                        />
-                      </div>
-                       <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Phone Number</label>
-                        <Input 
-                          value={profileForm.phoneNumber} 
-                          onChange={(e) => setProfileForm({...profileForm, phoneNumber: e.target.value})}
-                          type="tel" 
-                          placeholder="+1 (555) 000-0000"
-                          className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5 focus-visible:ring-2 focus-visible:ring-primary/50" 
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Bio / About</label>
-                        <textarea 
-                          value={profileForm.bio}
-                          onChange={(e) => setProfileForm({...profileForm, bio: e.target.value})}
-                          className="w-full min-h-[120px] p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border-none resize-none text-sm font-medium outline-none focus:ring-2 focus:ring-primary/50 transition-all dark:text-slate-200"
-                          placeholder="Tell us about yourself..."
-                        />
-                    </div>
-                    
-                    <div className="pt-6 flex justify-end">
-                       <Button 
-                         type="submit" 
-                         disabled={saving}
-                         className="bg-primary hover:bg-primary/90 text-white rounded-2xl px-12 h-14 font-black shadow-xl shadow-primary/20 transition-all active:scale-95 disabled:opacity-50"
-                       >
-                         {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : (language === 'so' ? 'Keydi Isbeddelada' : 'Save Changes')}
-                       </Button>
-                    </div>
-                  </div>
-                </form>
-              </Card>
-            </TabsContent>
-
-            {/* Notifications Tab */}
-            <TabsContent value="notifications" className="space-y-6 mt-0">
-               <Card className="p-8 border-none shadow-2xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[3rem]">
-                  <h3 className="text-xl font-black text-slate-900 dark:text-white mb-8 tracking-tight">Notification Settings</h3>
-                  
-                  <div className="space-y-10">
-                    <div className="space-y-6">
-                        <div className="flex items-center justify-between">
-                           <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Email Notifications</h4>
-                           <Badge variant="secondary" className="bg-primary/5 text-primary rounded-lg px-3 border-none">Active</Badge>
-                        </div>
-                        
-                        <div className="space-y-6 divide-y divide-slate-100 dark:divide-slate-800">
-                           {[
-                            { title: "Task Updates", desc: "Receive updates when a task status changes", checked: true },
-                            { title: "Project Deadlines", desc: "Get notified 24 hours before a project deadline", checked: true },
-                            { title: "Team Comments", desc: "When someone mentions you in a comment", checked: true },
-                            { title: "System Announcements", desc: "Major updates and feature releases", checked: false },
-                          ].map((item, i) => (
-                            <div key={i} className={`flex items-center justify-between ${i !== 0 ? 'pt-6' : ''}`}>
-                               <div>
-                                  <p className="font-bold text-slate-900 dark:text-white">{item.title}</p>
-                                  <p className="text-xs text-slate-500 font-medium">{item.desc}</p>
-                               </div>
-                               <Checkbox defaultChecked={item.checked} className="w-6 h-6 rounded-lg data-[state=checked]:bg-primary data-[state=checked]:border-primary" />
-                            </div>
-                          ))}
-                        </div>
-                    </div>
-
-                    <div className="bg-slate-50 dark:bg-slate-800/30 p-8 rounded-[2rem] flex items-center justify-between gap-6 border border-slate-100 dark:border-slate-800">
-                       <div className="flex items-center gap-4">
-                          <div className="p-4 bg-primary/10 rounded-2xl text-primary">
-                             <AlertCircle className="w-6 h-6" />
-                          </div>
-                          <div>
-                             <p className="font-black text-slate-900 dark:text-white">In-App Notifications</p>
-                             <p className="text-xs text-slate-500 font-medium leading-relaxed">Manage how you see alerts inside the platform dashboard. Check the bell icon at the top for current activity.</p>
-                          </div>
-                       </div>
-                    </div>
-                  </div>
-               </Card>
-            </TabsContent>
-
-             {/* Security Tab */}
-             <TabsContent value="security" className="space-y-6 mt-0">
-               <Card className="p-8 border-none shadow-2xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[2.5rem]">
-                  <div className="flex items-center gap-5 mb-10">
-                     <div className="p-4 bg-emerald-500/10 rounded-3xl">
-                        <Shield className="w-8 h-8 text-emerald-500" />
-                     </div>
-                     <div>
-                        <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Security & Secrets</h3>
-                        <p className="text-slate-500 dark:text-slate-400 text-sm font-medium">Keep your account safe and manage your access secrets</p>
-                     </div>
-                  </div>
-
-                  <form onSubmit={handlePasswordUpdate} className="space-y-8 max-w-2xl">
-                    <div className="space-y-6">
-                       <div className="space-y-2">
-                          <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Current Password</label>
-                          <Input 
-                            type="password" 
-                            required
-                            value={securityForm.currentPassword}
-                            onChange={(e) => setSecurityForm({...securityForm, currentPassword: e.target.value})}
-                            className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5" 
-                            placeholder="••••••••"
-                          />
-                       </div>
-
-                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                         <div className="space-y-2">
-                           <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">New Password</label>
-                           <Input 
-                             type="password" 
-                             required
-                             value={securityForm.newPassword}
-                             onChange={(e) => setSecurityForm({...securityForm, newPassword: e.target.value})}
-                             className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5" 
-                             placeholder="New password"
-                           />
-                         </div>
-                         <div className="space-y-2">
-                            <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Confirm New Password</label>
-                            <Input 
-                              type="password" 
-                              required
-                              value={securityForm.confirmPassword}
-                              onChange={(e) => setSecurityForm({...securityForm, confirmPassword: e.target.value})}
-                              className="bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl h-14 font-medium px-5" 
-                              placeholder="Confirm password"
-                            />
-                         </div>
-                       </div>
-                    </div>
-
-                    <div className="p-6 bg-amber-50 dark:bg-amber-500/5 rounded-[2rem] border border-amber-100 dark:border-amber-500/10 flex items-start gap-4">
-                       <div className="mt-1">
-                          <CheckCircle2 className="w-5 h-5 text-amber-600" />
-                       </div>
-                       <p className="text-sm text-amber-800 dark:text-amber-200/80 font-medium">Ensure your new password contains at least 8 characters, including symbols and numbers for maximum security.</p>
-                    </div>
-
-                    <div className="pt-4">
-                       <Button 
-                         type="submit" 
-                         disabled={saving}
-                         className="bg-emerald-500 hover:bg-emerald-600 text-white rounded-2xl px-10 h-14 font-black shadow-xl shadow-emerald-500/20 active:scale-95 transition-all disabled:opacity-50"
-                       >
-                         {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : (language === 'so' ? 'Cusbooneysii Sirta' : 'Update Password')}
-                       </Button>
-                    </div>
-                  </form>
-               </Card>
-            </TabsContent>
-
-             {/* Appearance Tab */}
-             <TabsContent value="appearance" className="space-y-6 mt-0">
-               <Card className="p-8 border-none shadow-2xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-slate-900 rounded-[3rem]">
-                  <div className="flex items-center gap-3 mb-8">
-                    <div className="p-4 bg-primary/10 rounded-2xl">
-                      <Palette className="w-8 h-8 text-primary" />
-                    </div>
-                    <div>
-                      <h3 className="font-black text-2xl text-slate-900 dark:text-white tracking-tight">{t("appearance")} & Feel</h3>
-                      <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Customize your workspace experience</p>
-                    </div>
-                  </div>
-                  
-                  {/* Mode Selection */}
-                  <div className="space-y-6 mb-12">
-                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 flex items-center gap-2">
-                       <Sun className="w-4 h-4 text-primary" /> System Theme Mode
-                    </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                        <div 
-                          onClick={() => theme === 'dark' && toggleTheme()}
-                          className={`group cursor-pointer rounded-[2.5rem] border-4 p-8 transition-all duration-300 ${theme === 'light' ? 'border-primary bg-primary/5 shadow-xl shadow-primary/10 scale-[1.02]' : 'border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600'}`}
-                        >
-                           <div className="flex justify-between items-start mb-6">
-                               <div className={`p-4 rounded-3xl shadow-sm transition-colors ${theme === 'light' ? 'bg-white text-primary' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`}>
-                                  <Sun className="w-8 h-8" />
-                                </div>
-                                {theme === 'light' && <div className="w-6 h-6 bg-primary rounded-full shadow-lg shadow-primary/50" />}
-                           </div>
-                           <p className={`text-xl font-black tracking-tighter ${theme === 'light' ? 'text-primary' : 'text-slate-900 dark:text-white'}`}>Light Mode</p>
-                           <p className="text-sm text-slate-500 mt-1 font-medium italic">Standard bright vision</p>
-                        </div>
-
-                        <div 
-                          onClick={() => theme === 'light' && toggleTheme()}
-                          className={`group cursor-pointer rounded-[2.5rem] border-4 p-8 transition-all duration-300 ${theme === 'dark' ? 'border-primary bg-primary/5 shadow-xl shadow-primary/10 scale-[1.02]' : 'border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600'}`}
-                        >
-                           <div className="flex justify-between items-start mb-6">
-                               <div className={`p-4 rounded-3xl shadow-sm transition-colors ${theme === 'dark' ? 'bg-slate-800 text-primary' : 'bg-slate-100 text-slate-400'}`}>
-                                  <Moon className="w-8 h-8" />
-                               </div>
-                               {theme === 'dark' && <div className="w-6 h-6 bg-primary rounded-full shadow-lg shadow-primary/50" />}
-                           </div>
-                           <p className={`text-xl font-black tracking-tighter ${theme === 'dark' ? 'text-primary' : 'text-slate-900 dark:text-white'}`}>Dark Mode</p>
-                           <p className="text-sm text-slate-500 mt-1 font-medium italic">Low light focus</p>
-                        </div>
-                    </div>
-                  </div>
-
-                  {/* Primary Color Customization */}
-                  <div className="space-y-6 mb-12">
-                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 flex items-center justify-between">
-                       <span className="flex items-center gap-2">Primary Accent Color Palette</span>
-                       <span className="text-tiny bg-primary/10 text-primary px-2 py-0.5 rounded-full">Pro Choice</span>
-                    </h4>
-                    <div className="flex flex-wrap gap-4">
-                       {[
-                         { name: 'Orange', value: '#f97316' },
-                         { name: 'Blue', value: '#3b82f6' },
-                         { name: 'Emerald', value: '#10b981' },
-                         { name: 'Violet', value: '#8b5cf6' },
-                         { name: 'Rose', value: '#f43f5e' },
-                         { name: 'Indigo', value: '#6366f1' },
-                         { name: 'Teal', value: '#14b8a6' },
-                       ].map((color) => (
-                         <button
-                           key={color.value}
-                           onClick={() => setPrimaryColor(color.value)}
-                           className={`w-14 h-14 rounded-3xl border-4 transition-all hover:rotate-6 hover:scale-110 active:scale-90 ${primaryColor === color.value ? 'border-primary ring-4 ring-primary/20 scale-110' : 'border-white dark:border-slate-800'}`}
-                           style={{ backgroundColor: color.value }}
-                           title={color.name}
-                         />
-                       ))}
-                       <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/50 px-6 rounded-3xl border border-slate-100 dark:border-slate-800 h-14 min-w-[180px]">
-                          <input 
-                            type="color" 
-                            value={primaryColor}
-                            onChange={(e) => setPrimaryColor(e.target.value)}
-                            className="w-8 h-8 rounded-xl cursor-pointer bg-transparent border-none appearance-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-xl [&::-webkit-color-swatch]:border-none"
-                          />
-                          <input 
-                            type="text" 
-                            value={primaryColor}
-                            onChange={(e) => setPrimaryColor(e.target.value)}
-                            className="bg-transparent text-xs font-black uppercase w-20 outline-none text-slate-600 dark:text-slate-300 tracking-widest"
-                            placeholder="#HEX"
-                          />
-                       </div>
-                    </div>
-                  </div>
-
-                  {/* Language Selection */}
-                  <div className="space-y-6">
-                    <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 flex items-center gap-2">
-                       <Globe className="w-4 h-4 text-primary" /> System Interface Language
-                    </h4>
-                    <div className="flex flex-wrap gap-6">
-                       <Button 
-                         variant={language === 'en' ? 'default' : 'outline'} 
-                         onClick={() => setLanguage('en')}
-                         className={`h-16 px-10 rounded-2xl gap-3 font-black text-sm transition-all shadow-lg ${language === 'en' ? 'bg-primary text-white shadow-primary/30 scale-[1.02]' : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:bg-slate-50'}`}
-                       >
-                          🇬🇧 English (International)
-                       </Button>
-                       <Button 
-                         variant={language === 'so' ? 'default' : 'outline'} 
-                         onClick={() => setLanguage('so')}
-                         className={`h-16 px-10 rounded-2xl gap-3 font-black text-sm transition-all shadow-lg ${language === 'so' ? 'bg-primary text-white shadow-primary/30 scale-[1.02]' : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:bg-slate-50'}`}
-                       >
-                          🇸🇴 Somali (Luqadda Hooyo)
-                       </Button>
-                    </div>
-                  </div>
-               </Card>
-            </TabsContent>
-          </Tabs>
+          <div className="flex items-center gap-2.5 bg-white/10 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/10 self-end sm:self-auto">
+            <Sliders className="w-4 h-4 text-emerald-300" />
+            <span className="text-xs font-bold text-white uppercase tracking-wider">
+              {language === 'so' ? 'Qeybaha' : 'Preferences'}
+            </span>
+          </div>
         </div>
+      </div>
+
+      {/* 3. Main Grid Layout (Sidebar Navigation + Active Tab Form) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        {/* Left Sidebar Navigation Card */}
+        <aside className="lg:col-span-4 xl:col-span-3">
+          <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-3xl p-3 shadow-md shadow-slate-200/40 dark:shadow-none space-y-1">
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl font-bold text-xs uppercase tracking-wider transition-all text-left ${
+                    isActive
+                      ? "bg-[#123c2d] text-white shadow-md shadow-emerald-950/20 dark:bg-emerald-600"
+                      : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                  }`}
+                >
+                  <div className={`p-2 rounded-xl transition-colors ${isActive ? "bg-white/15 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="leading-tight truncate">{tab.label}</p>
+                    <p className={`text-[10px] lowercase font-normal truncate opacity-70 ${isActive ? "text-emerald-100" : "text-slate-400"}`}>
+                      {tab.sub}
+                    </p>
+                  </div>
+                  <ChevronRight className={`w-4 h-4 shrink-0 transition-transform ${isActive ? "translate-x-0.5 text-white" : "opacity-30"}`} />
+                </button>
+              );
+            })}
+          </Card>
+        </aside>
+
+        {/* Right Main Content Form Panel */}
+        <main className="lg:col-span-8 xl:col-span-9 min-w-0">
+          
+          {/* PROFILE FORM */}
+          {activeTab === "profile" && (
+            <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/30 dark:shadow-none">
+              <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+                  <User className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {language === 'so' ? 'Xogta Profile-ka' : 'Personal Information'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                    {language === 'so' ? 'Cusbooneysii magacaaga, email-kaaga iyo bio-gaaga' : 'Update your personal details and contact preferences'}
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleProfileUpdate} className="pt-6 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Magaca Koowaad' : 'First Name'}
+                    </label>
+                    <Input 
+                      value={profileForm.firstName} 
+                      onChange={(e) => setProfileForm({...profileForm, firstName: e.target.value})}
+                      className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                      placeholder="e.g. John"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Magaca Labaad' : 'Last Name'}
+                    </label>
+                    <Input 
+                      value={profileForm.lastName} 
+                      onChange={(e) => setProfileForm({...profileForm, lastName: e.target.value})}
+                      className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                      placeholder="e.g. Doe"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Email Address' : 'Email Address'}
+                    </label>
+                    <Input 
+                      value={profileForm.email} 
+                      onChange={(e) => setProfileForm({...profileForm, email: e.target.value})}
+                      type="email" 
+                      className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Nambarka Telefoonka' : 'Phone Number'}
+                    </label>
+                    <Input 
+                      value={profileForm.phoneNumber} 
+                      onChange={(e) => setProfileForm({...profileForm, phoneNumber: e.target.value})}
+                      type="tel" 
+                      placeholder="+252 61 XXX XXXX"
+                      className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                    {language === 'so' ? 'Fariin Kooban (Bio)' : 'Bio / About You'}
+                  </label>
+                  <textarea 
+                    value={profileForm.bio}
+                    onChange={(e) => setProfileForm({...profileForm, bio: e.target.value})}
+                    className="w-full min-h-[100px] p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-600 transition-all dark:text-slate-200 resize-y"
+                    placeholder={language === 'so' ? 'Wax ka sheeg shaqadaada ama naftaada...' : 'Tell us briefly about your role or background...'}
+                  />
+                </div>
+
+                <div className="pt-3 flex justify-end">
+                  <Button 
+                    type="submit" 
+                    disabled={savingProfile}
+                    className="bg-[#123c2d] hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
+                  >
+                    {savingProfile ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4" />
+                        {language === 'so' ? 'Keydi Isbeddellada' : 'Save Changes'}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {/* SECURITY FORM */}
+          {activeTab === "security" && (
+            <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/30 dark:shadow-none">
+              <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {language === 'so' ? 'Amniga & Passwords-ka' : 'Security & Credentials'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                    {language === 'so' ? 'Baddal password-kaaga si aad akoonkaaga u ilaalisid' : 'Change your account password and safeguard your login credentials'}
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handlePasswordUpdate} className="pt-6 space-y-5 max-w-2xl">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
+                    {language === 'so' ? 'Sirta Hada (Current Password)' : 'Current Password'}
+                  </label>
+                  <div className="relative">
+                    <Input 
+                      type={showCurrentPassword ? "text" : "password"} 
+                      required
+                      value={securityForm.currentPassword}
+                      onChange={(e) => setSecurityForm({...securityForm, currentPassword: e.target.value})}
+                      className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 pr-12 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                      placeholder="••••••••"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    >
+                      {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Sirta Mpada ah' : 'New Password'}
+                    </label>
+                    <div className="relative">
+                      <Input 
+                        type={showNewPassword ? "text" : "password"} 
+                        required
+                        value={securityForm.newPassword}
+                        onChange={(e) => setSecurityForm({...securityForm, newPassword: e.target.value})}
+                        className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 pr-12 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                        placeholder="••••••••"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-emerald-600" />
+                      {language === 'so' ? 'Xaqiiji Sirta Mpada ah' : 'Confirm New Password'}
+                    </label>
+                    <div className="relative">
+                      <Input 
+                        type={showConfirmPassword ? "text" : "password"} 
+                        required
+                        value={securityForm.confirmPassword}
+                        onChange={(e) => setSecurityForm({...securityForm, confirmPassword: e.target.value})}
+                        className="bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60 rounded-2xl h-11 font-medium px-4 pr-12 focus-visible:ring-2 focus-visible:ring-emerald-600" 
+                        placeholder="••••••••"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 rounded-2xl flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <p className="text-xs text-emerald-900 dark:text-emerald-200 font-medium leading-relaxed">
+                    {language === 'so' 
+                      ? 'Hubi in password-kaaga cusub uu ka kooban yahay ugu yaraan 8 xaraf oo isugu jira xarfo waaweyn, kuwo yar yar iyo tirooyin.' 
+                      : 'Make sure your new password is at least 8 characters long, including uppercase letters, numbers, and symbols for maximum security.'}
+                  </p>
+                </div>
+
+                <div className="pt-2 flex justify-start">
+                  <Button 
+                    type="submit" 
+                    disabled={savingSecurity}
+                    className="bg-[#123c2d] hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
+                  >
+                    {savingSecurity ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        {language === 'so' ? 'Cusbooneysii Sirta' : 'Update Password'}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {/* NOTIFICATIONS FORM */}
+          {activeTab === "notifications" && (
+            <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/30 dark:shadow-none">
+              <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {language === 'so' ? 'Habaynta Ogeysiisyada' : 'Notification Preferences'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                    {language === 'so' ? 'Dooro sida iyo marka aad rabto in ogeysiisyo lagaa soo gaarsiiyo' : 'Configure how and when you receive system alerts and email updates'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-6 space-y-6">
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    {language === 'so' ? 'Ogeysiisyada Email-ka' : 'Email Notifications'}
+                  </h4>
+
+                  <div className="space-y-2.5">
+                    {[
+                      { key: "taskUpdates", title: language === 'so' ? "Isbeddelada Shaqooyinka" : "Task Updates", desc: language === 'so' ? "Ogeysiis marka shaqo status-keeda ama qofka la siiyay isbaddalo" : "Receive updates when a task status or assignment changes" },
+                      { key: "projectDeadlines", title: language === 'so' ? "Waqtiga Mashaariicda (Deadlines)" : "Project Deadlines", desc: language === 'so' ? "Ogeysiis 24 saac ka hor waqtiga mashruucu ku dhacayo" : "Get notified 24 hours before a project deadline expires" },
+                      { key: "teamComments", title: language === 'so' ? "Aragtiyada Kooxda (Comments)" : "Team Mentions & Comments", desc: language === 'so' ? "Marka qof uu kugu xuso fariin ama comment" : "When someone mentions you in a task or project comment" },
+                      { key: "systemAnnouncements", title: language === 'so' ? "Waqtiyada System-ka" : "System Announcements", desc: language === 'so' ? "Wararkii ugu dambeeyay iyo cusbooneysiinta system-ka" : "Major system updates, new features, and maintenance" },
+                    ].map((item) => (
+                      <div 
+                        key={item.key} 
+                        className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 hover:border-slate-200 transition-colors"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-sm text-slate-900 dark:text-white">{item.title}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{item.desc}</p>
+                        </div>
+                        <Checkbox 
+                          checked={notifications[item.key as keyof typeof notifications]} 
+                          onCheckedChange={(checked) => setNotifications({...notifications, [item.key]: !!checked})}
+                          className="w-5 h-5 rounded-lg data-[state=checked]:bg-emerald-600 data-[state=checked]:border-emerald-600" 
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/50 flex items-center gap-3.5">
+                  <div className="p-2.5 bg-emerald-600 text-white rounded-xl shrink-0">
+                    <AlertCircle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
+                      {language === 'so' ? 'Ogeysiisyada Gudaha System-ka' : 'In-App Live Notifications'}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
+                      {language === 'so' 
+                        ? 'Ogeysiisyada tooska ah waxay ka muuqanayaan astaanta Gambaleelka (Bell icon) ee dhanka kore ee header-ka.' 
+                        : 'Real-time bell alerts in the top navigation header remain enabled by default.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* APPEARANCE FORM */}
+          {activeTab === "appearance" && (
+            <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/30 dark:shadow-none space-y-6">
+              <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+                  <Palette className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {t("appearance")} & Theme
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                    {language === 'so' ? 'Habeey qaabka muuqaalka dashboard-kaaga' : 'Customize display mode, accent colors, and interface language'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Theme Mode Selector */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Sun className="w-3.5 h-3.5 text-emerald-600" />
+                  {language === 'so' ? 'Muuqaalka System-ka (Theme)' : 'System Theme Mode'}
+                </h4>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div 
+                    onClick={() => theme === 'dark' && toggleTheme()}
+                    className={`cursor-pointer rounded-2xl border-2 p-4 transition-all flex items-center justify-between ${
+                      theme === 'light' 
+                        ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/20 shadow-md ring-2 ring-emerald-600/20' 
+                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2.5 rounded-xl ${theme === 'light' ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                        <Sun className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm text-slate-900 dark:text-white">
+                          {language === 'so' ? 'Muuqaal Cad' : 'Light Mode'}
+                        </p>
+                        <p className="text-xs text-slate-500 font-medium">Standard bright theme</p>
+                      </div>
+                    </div>
+                    {theme === 'light' && <div className="w-5 h-5 rounded-full bg-emerald-600 flex items-center justify-center text-white"><Check className="w-3 h-3" /></div>}
+                  </div>
+
+                  <div 
+                    onClick={() => theme === 'light' && toggleTheme()}
+                    className={`cursor-pointer rounded-2xl border-2 p-4 transition-all flex items-center justify-between ${
+                      theme === 'dark' 
+                        ? 'border-emerald-600 bg-emerald-950/30 shadow-md ring-2 ring-emerald-600/20' 
+                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2.5 rounded-xl ${theme === 'dark' ? 'bg-emerald-600 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
+                        <Moon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm text-slate-900 dark:text-white">
+                          {language === 'so' ? 'Muuqaal Madow' : 'Dark Mode'}
+                        </p>
+                        <p className="text-xs text-slate-500 font-medium">Low light focus theme</p>
+                      </div>
+                    </div>
+                    {theme === 'dark' && <div className="w-5 h-5 rounded-full bg-emerald-600 flex items-center justify-center text-white"><Check className="w-3 h-3" /></div>}
+                  </div>
+                </div>
+              </div>
+
+              {/* Accent Colors */}
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    {language === 'so' ? 'Midabka Koowaad (Primary Accent)' : 'Primary Accent Palette'}
+                  </span>
+                </h4>
+                
+                <div className="flex flex-wrap items-center gap-3">
+                  {[
+                    { name: 'Forest', value: '#123c2d' },
+                    { name: 'Emerald', value: '#10b981' },
+                    { name: 'Orange', value: '#f97316' },
+                    { name: 'Blue', value: '#3b82f6' },
+                    { name: 'Violet', value: '#8b5cf6' },
+                    { name: 'Rose', value: '#f43f5e' },
+                    { name: 'Indigo', value: '#6366f1' },
+                    { name: 'Teal', value: '#14b8a6' },
+                  ].map((color) => (
+                    <button
+                      key={color.value}
+                      onClick={() => setPrimaryColor(color.value)}
+                      className={`w-9 h-9 rounded-xl border-2 transition-all hover:scale-110 active:scale-95 flex items-center justify-center ${
+                        primaryColor === color.value ? 'border-slate-900 dark:border-white ring-2 ring-emerald-600/40 scale-105' : 'border-transparent'
+                      }`}
+                      style={{ backgroundColor: color.value }}
+                      title={color.name}
+                    >
+                      {primaryColor === color.value && <Check className="w-3.5 h-3.5 text-white drop-shadow" />}
+                    </button>
+                  ))}
+
+                  <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/60 px-3 rounded-xl border border-slate-200 dark:border-slate-700/60 h-9">
+                    <input 
+                      type="color" 
+                      value={primaryColor}
+                      onChange={(e) => setPrimaryColor(e.target.value)}
+                      className="w-5 h-5 rounded-md cursor-pointer bg-transparent border-none appearance-none [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-none"
+                    />
+                    <input 
+                      type="text" 
+                      value={primaryColor}
+                      onChange={(e) => setPrimaryColor(e.target.value)}
+                      className="bg-transparent text-xs font-bold uppercase w-16 outline-none text-slate-700 dark:text-slate-300"
+                      placeholder="#HEX"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Language Selection */}
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                  {language === 'so' ? 'Luqadda System-ka' : 'Interface Language'}
+                </h4>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Button 
+                    variant="outline"
+                    onClick={() => setLanguage('en')}
+                    className={`h-12 px-5 rounded-2xl justify-between font-bold text-xs uppercase tracking-wider transition-all ${
+                      language === 'en' 
+                        ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-100 ring-2 ring-emerald-600/20' 
+                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">🇬🇧 English</span>
+                    {language === 'en' && <Check className="w-4 h-4 text-emerald-600" />}
+                  </Button>
+
+                  <Button 
+                    variant="outline"
+                    onClick={() => setLanguage('so')}
+                    className={`h-12 px-5 rounded-2xl justify-between font-bold text-xs uppercase tracking-wider transition-all ${
+                      language === 'so' 
+                        ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-100 ring-2 ring-emerald-600/20' 
+                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">🇸🇴 Somali (Luqadda Hooyo)</span>
+                    {language === 'so' && <Check className="w-4 h-4 text-emerald-600" />}
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          )}
+
+        </main>
       </div>
     </div>
   );

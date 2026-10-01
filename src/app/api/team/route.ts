@@ -6,6 +6,9 @@ import { isEnumValue, jsonError, jsonOk, requireAuth } from "@/lib/api";
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (!auth.user) return auth.unauthorized;
+  if (auth.user.role !== "ADMIN" && auth.user.role !== "MANAGER") {
+    return jsonError("Forbidden. Staff management access is required.", 403);
+  }
 
   try {
     const { searchParams } = new URL(request.url);
@@ -30,6 +33,15 @@ export async function GET(request: Request) {
         name: true,
         email: true,
         role: true,
+        phoneNumber: true,
+        emailVerified: true,
+        createdAt: true,
+        team: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
         _count: {
           select: {
             tasks: true,
@@ -59,6 +71,8 @@ export async function POST(request: Request) {
     const name = body?.name?.trim();
     const email = body?.email?.trim()?.toLowerCase();
     const password = body?.password;
+    const phoneNumber = body?.phoneNumber?.trim() || null;
+    const teamId = body?.teamId === "none" ? null : body?.teamId || null;
     let role = body?.role ?? Role.TEAM_MEMBER;
 
     // A MANAGER cannot create an ADMIN
@@ -68,6 +82,10 @@ export async function POST(request: Request) {
 
     if (!name || !email || !password) {
       return jsonError("name, email and password are required", 400);
+    }
+
+    if (password.length < 6) {
+      return jsonError("Password must be at least 6 characters", 400);
     }
 
     if (!isEnumValue(Role, role)) {
@@ -87,6 +105,8 @@ export async function POST(request: Request) {
         email,
         password: hashedPassword,
         role,
+        phoneNumber,
+        teamId,
         emailVerified: new Date(),
       },
       select: {
@@ -94,6 +114,11 @@ export async function POST(request: Request) {
         name: true,
         email: true,
         role: true,
+        phoneNumber: true,
+        emailVerified: true,
+        createdAt: true,
+        team: { select: { id: true, name: true } },
+        _count: { select: { tasks: true } },
       },
     });
 

@@ -11,6 +11,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const timeframe = searchParams.get("timeframe") || "YEARLY";
 
+    if (!["WEEKLY", "MONTHLY", "YEARLY", "ALL"].includes(timeframe)) {
+      return jsonError("Invalid report timeframe", 400);
+    }
+
     let dateFilter = {};
     const now = new Date();
     if (timeframe === "WEEKLY") {
@@ -21,21 +25,42 @@ export async function GET(request: Request) {
       dateFilter = { gte: subYears(now, 1) };
     }
 
-    const projectWhere = Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {};
-    const financeWhere = Object.keys(dateFilter).length > 0 ? { date: dateFilter } : {};
+    const hasDateFilter = Object.keys(dateFilter).length > 0;
+    const projectWhere = hasDateFilter ? { createdAt: dateFilter } : {};
+    const taskWhere = hasDateFilter ? { createdAt: dateFilter } : {};
+    const financeWhere = hasDateFilter ? { date: dateFilter } : {};
 
-    const projects = await db.project.findMany({
-      where: projectWhere,
-      include: {
-        tasks: {
+    const [totalProjects, tasks, performanceProjects, finances, totalClients, totalStaff] =
+      await Promise.all([
+        db.project.count({ where: projectWhere }),
+        db.task.findMany({
+          where: taskWhere,
           select: {
-            id: true,
             status: true,
             priority: true,
+            dueDate: true,
           },
-        },
-      },
-    });
+        }),
+        db.project.findMany({
+          where: hasDateFilter ? { tasks: { some: taskWhere } } : {},
+          select: {
+            id: true,
+            name: true,
+            tasks: {
+              where: taskWhere,
+              select: { status: true },
+            },
+          },
+        }),
+        db.finance.findMany({ where: financeWhere, select: { amount: true, type: true } }),
+        db.client.count({ where: hasDateFilter ? { createdAt: dateFilter } : {} }),
+        db.user.count({
+          where: {
+            role: { not: "ADMIN" },
+            ...(hasDateFilter ? { createdAt: dateFilter } : {}),
+          },
+        }),
+      ]);
 
     const statusBreakdown = {
       [Status.PENDING]: 0,
@@ -50,14 +75,12 @@ export async function GET(request: Request) {
       [Priority.CRITICAL]: 0,
     };
 
-    for (const project of projects) {
-      for (const task of project.tasks) {
-        statusBreakdown[task.status] += 1;
-        priorityBreakdown[task.priority] += 1;
-      }
+    for (const task of tasks) {
+      statusBreakdown[task.status] += 1;
+      priorityBreakdown[task.priority] += 1;
     }
 
-    const projectPerformance = projects
+    const projectPerformance = performanceProjects
       .map((project) => {
         const total = project.tasks.length;
         const completed = project.tasks.filter((task) => task.status === Status.COMPLETED).length;
@@ -73,9 +96,6 @@ export async function GET(request: Request) {
       })
       .sort((a, b) => b.progress - a.progress);
 
-    const finances = await db.finance.findMany({
-      where: financeWhere,
-    });
     const totalIncome = finances
       .filter((f) => f.type === "INCOME")
       .reduce((sum, f) => sum + f.amount, 0);
@@ -85,8 +105,16 @@ export async function GET(request: Request) {
 
     return jsonOk({
       data: {
-        totalProjects: projects.length,
-        totalTasks: projects.reduce((sum, project) => sum + project.tasks.length, 0),
+        totalProjects,
+        totalTasks: tasks.length,
+        totalClients,
+        totalStaff,
+        overdueTasks: tasks.filter(
+          (task) => task.status !== Status.COMPLETED && task.dueDate && task.dueDate < now,
+        ).length,
+        completionRate: tasks.length
+          ? Math.round((statusBreakdown[Status.COMPLETED] / tasks.length) * 100)
+          : 0,
         statusBreakdown,
         priorityBreakdown,
         projectPerformance,

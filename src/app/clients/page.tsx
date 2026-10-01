@@ -1,306 +1,109 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import {
-  Users,
-  Plus,
-  Search,
-  MoreVertical,
-  Mail,
-  Phone,
-  MapPin,
-  Briefcase,
-  ExternalLink,
-  Pencil,
-  Trash2,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
+import useSWR from "swr";
+import { BriefcaseBusiness, Building2, ChevronLeft, ChevronRight, Eye, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, Search, Trash2, Users } from "lucide-react";
 import { toast } from "react-toastify";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+const fetcher = (url: string) => fetch(url).then((response) => response.json());
 
 interface Client {
   id: string;
   name: string;
   email: string;
-  phone?: string;
-  address?: string;
-  _count: { projects: number };
+  phone: string | null;
+  address: string | null;
+  createdAt: string;
+  _count: { projects: number; finances: number };
 }
 
+interface Pagination { page: number; pageSize: number; total: number; totalPages: number }
+const EMPTY_CLIENTS: Client[] = [];
+
+function initials(name: string) { return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(); }
+async function responseError(response: Response, fallback: string) { try { const body = await response.json(); return body.error || fallback; } catch { return fallback; } }
+
 export default function ClientsPage() {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [open, setOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [editingClient, setEditingClient] = useState<Client | null>(null);
-
   const { data: session } = useSession();
-  const role = (session?.user as any)?.role;
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === "ADMIN";
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [projectState, setProjectState] = useState("ALL");
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (deferredSearch.trim()) params.set("q", deferredSearch.trim());
+    if (projectState !== "ALL") params.set("projectState", projectState);
+    return `/api/clients?${params.toString()}`;
+  }, [deferredSearch, page, pageSize, projectState]);
 
-  const fetchClients = async () => {
+  const { data: response, mutate, isLoading } = useSWR(queryUrl, fetcher, { keepPreviousData: true, revalidateOnFocus: false });
+  const clients = (response?.data as Client[] | undefined) ?? EMPTY_CLIENTS;
+  const pagination = (response?.pagination as Pagination | undefined) ?? { page, pageSize, total: 0, totalPages: 1 };
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<Client | null>(null);
+  const [viewingClient, setViewingClient] = useState<Client | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const openCreate = () => { setEditingClient(null); setDialogOpen(true); };
+  const openEdit = (client: Client) => { setEditingClient(client); setDialogOpen(true); };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true);
+    const body = Object.fromEntries(new FormData(event.currentTarget).entries());
     try {
-      const res = await fetch(`/api/clients?q=${searchTerm}`);
-      const json = await res.json();
-      if (res.ok) {
-        setClients(json.data);
-      } else {
-        toast.error(json.error || "Failed to fetch clients");
-      }
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to connect to the server");
-    } finally {
-      setLoading(false);
-    }
+      const result = await fetch(editingClient ? `/api/clients/${editingClient.id}` : "/api/clients", { method: editingClient ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!result.ok) { toast.error(await responseError(result, "Could not save client")); return; }
+      toast.success(editingClient ? "Client updated" : "Client created"); setDialogOpen(false); setEditingClient(null);
+      if (!editingClient && page !== 1) setPage(1); else await mutate();
+    } catch { toast.error("Network error"); } finally { setSaving(false); }
   };
 
-  useEffect(() => {
-    fetchClients();
-  }, [searchTerm]);
-
-  const handleAddClient = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCreating(true);
-    const formData = new FormData(e.currentTarget);
-    const body = Object.fromEntries(formData.entries());
-
+  const handleDelete = async (client: Client) => {
+    if (!confirm(`Delete ${client.name}?`)) return;
     try {
-      const res = await fetch("/api/clients", {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      });
-      const json = await res.json();
-      if (res.ok) {
-        toast.success("Client added successfully!");
-        setOpen(false);
-        fetchClients();
-      } else {
-        toast.error(json.error || "Failed to create client");
-      }
-    } catch (error) {
-      console.error(error);
-      toast.error("A network error occurred");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleDeleteClient = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this client? All associated projects and tasks may be affected.")) return;
-    try {
-      const res = await fetch(`/api/clients/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        toast.success("Client deleted");
-        fetchClients();
-      } else {
-        toast.error("Failed to delete client");
-      }
-    } catch (error) {
-      toast.error("Network error");
-    }
-  };
-
-  const handleEditClient = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!editingClient) return;
-    setCreating(true);
-    const formData = new FormData(e.currentTarget);
-    const body = Object.fromEntries(formData.entries());
-
-    try {
-      const res = await fetch(`/api/clients/${editingClient.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      });
-      if (res.ok) {
-        toast.success("Client updated!");
-        setEditOpen(false);
-        setEditingClient(null);
-        fetchClients();
-      } else {
-        const json = await res.json();
-        toast.error(json.error || "Failed to update client");
-      }
-    } catch (error) {
-      toast.error("Network error");
-    } finally {
-      setCreating(false);
-    }
+      const result = await fetch(`/api/clients/${client.id}`, { method: "DELETE" });
+      if (!result.ok) { toast.error(await responseError(result, "Could not delete client")); return; }
+      toast.success("Client deleted");
+      if (clients.length === 1 && page > 1) setPage((value) => value - 1); else await mutate();
+    } catch { toast.error("Network error"); }
   };
 
   return (
-    <div className="p-8 max-w-[1600px] mx-auto space-y-8 animate-in fade-in duration-500">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Client Directory</h1>
-          <p className="text-slate-500">Manage interactions and relationships with your clients</p>
+    <div className="space-y-6 pb-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div><h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Client Management</h1><p className="mt-1 text-sm text-slate-500">Manage client contacts and connected projects.</p></div>
+        {isAdmin && <Button className="h-10 bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreate}><Plus /> Add client</Button>}
+      </header>
+
+      <section className="grid gap-3 sm:grid-cols-3">
+        {[{ label: "Clients on this view", value: clients.length, icon: Users }, { label: "Linked projects", value: clients.reduce((sum, client) => sum + client._count.projects, 0), icon: BriefcaseBusiness }, { label: "Finance records", value: clients.reduce((sum, client) => sum + client._count.finances, 0), icon: Building2 }].map((item) => (
+          <Card key={item.label} className="rounded-xl border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10"><item.icon /></div><div><p className="text-xs text-slate-500">{item.label}</p><strong className="text-2xl">{item.value}</strong></div></div></Card>
+        ))}
+      </section>
+
+      <Card className="gap-0 overflow-hidden rounded-xl border-slate-200/80 bg-white py-0 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-2"><span className="text-xs text-slate-500">Show</span><Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}><SelectTrigger className="h-9 w-20"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="5">5</SelectItem><SelectItem value="10">10</SelectItem><SelectItem value="25">25</SelectItem></SelectContent></Select><Select value={projectState} onValueChange={(value) => { setProjectState(value); setPage(1); }}><SelectTrigger className="h-9 w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All clients</SelectItem><SelectItem value="WITH_PROJECTS">With projects</SelectItem><SelectItem value="NO_PROJECTS">Without projects</SelectItem></SelectContent></Select></div>
+          <div className="relative w-full lg:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search clients..." className="h-9 bg-slate-50 pl-9 dark:bg-slate-950" /></div>
         </div>
-        {role === "ADMIN" && (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 h-12 px-6 rounded-xl shadow-lg shadow-orange-500/30">
-                <Plus className="w-5 h-5" /> New Client
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Add New Client Connection</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={handleAddClient} className="space-y-4 pt-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Full Name / Company</label>
-                  <Input name="name" placeholder="John Doe or Acme Inc." required />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Email Address</label>
-                  <Input name="email" type="email" placeholder="client@example.com" required />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Phone Number</label>
-                  <Input name="phone" placeholder="+1 (555) 000-0000" />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Physical Address</label>
-                  <Input name="address" placeholder="123 Business St, City" />
-                </div>
-                <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
-                  {creating ? "Saving..." : "Save Client Profile"}
-                </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
-        )}
-      </div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left"><thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white"><tr><th className="px-5 py-3.5">No.</th><th className="px-4 py-3.5">Client</th><th className="px-4 py-3.5">Contact</th><th className="px-4 py-3.5">Address</th><th className="px-4 py-3.5">Projects</th><th className="px-4 py-3.5">Joined</th><th className="px-5 py-3.5 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {isLoading ? Array.from({ length: pageSize }).map((_, index) => <tr key={index}><td colSpan={7} className="p-3"><div className="h-10 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>) : clients.length === 0 ? <tr><td colSpan={7} className="py-16 text-center text-sm text-slate-400">No clients found.</td></tr> : clients.map((client, index) => <tr key={client.id} className="hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5"><td className="px-5 py-3.5 text-xs text-slate-400">{(pagination.page - 1) * pagination.pageSize + index + 1}</td><td className="px-4 py-3.5"><div className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="bg-emerald-100 text-xs font-bold text-emerald-800">{initials(client.name)}</AvatarFallback></Avatar><div><p className="font-semibold text-slate-900 dark:text-white">{client.name}</p><p className="text-[10px] text-slate-400">CL-{client.id.replaceAll("-", "").slice(0, 6).toUpperCase()}</p></div></div></td><td className="px-4 py-3.5"><p className="text-xs text-slate-700 dark:text-slate-300">{client.email}</p><p className="mt-0.5 text-[10px] text-slate-400">{client.phone || "No phone"}</p></td><td className="max-w-56 px-4 py-3.5 text-xs text-slate-500"><p className="truncate">{client.address || "No address"}</p></td><td className="px-4 py-3.5"><strong>{client._count.projects}</strong><span className="ml-1 text-[10px] text-slate-400">projects</span></td><td className="px-4 py-3.5 text-xs text-slate-500">{new Date(client.createdAt).toLocaleDateString()}</td><td className="px-5 py-3.5 text-right"><div className="flex justify-end gap-1"><Button variant="ghost" size="icon-sm" className="text-emerald-800" onClick={() => setViewingClient(client)}><Eye /></Button>{isAdmin && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => openEdit(client)}><Pencil /> Edit client</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => handleDelete(client)}><Trash2 /> Delete client</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}</div></td></tr>)}
+        </tbody></table></div>
+        <div className="flex items-center justify-between border-t px-5 py-3 text-xs text-slate-400"><span>{pagination.total ? `${(pagination.page - 1) * pagination.pageSize + 1}-${Math.min(pagination.page * pagination.pageSize, pagination.total)} of ${pagination.total}` : "0 clients"}</span><div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" disabled={pagination.page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft /></Button><span className="rounded-md border px-3 py-1.5">{pagination.page} of {pagination.totalPages}</span><Button variant="outline" size="icon-sm" disabled={pagination.page >= pagination.totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight /></Button></div></div>
+      </Card>
 
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Search by name or email..."
-          className="pl-10 h-12 rounded-xl"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {loading ? (
-          <p>Loading clients...</p>
-        ) : clients.length === 0 ? (
-          <div className="col-span-full py-20 text-center">
-            <Users className="w-12 h-12 mx-auto mb-4 text-slate-300" />
-            <h3 className="text-slate-400 font-bold">No clients found</h3>
-          </div>
-        ) : (
-          clients.map((client) => (
-            <Card key={client.id} className="p-8 hover:shadow-xl transition-all border-none bg-white dark:bg-slate-900 rounded-3xl relative overflow-hidden group">
-               <div className="absolute top-0 right-0 w-32 h-32 bg-orange-500/5 rounded-full -mr-16 -mt-16 group-hover:bg-orange-500/10 transition-colors" />
-               
-               <div className="flex items-center gap-4 mb-8">
-                  <Avatar className="w-16 h-16 border-2 border-slate-100 dark:border-slate-800 shadow-sm">
-                      <AvatarImage src={`https://api.dicebear.com/7.x/initials/svg?seed=${client.name}`} />
-                      <AvatarFallback>{client.name[0]}</AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <h3 className="text-xl font-bold text-slate-900 dark:text-white group-hover:text-orange-500 transition-colors uppercase tracking-tight">{client.name}</h3>
-                    <div className="flex items-center gap-2 mt-1">
-                        <Badge variant="secondary" className="bg-slate-100 dark:bg-slate-800 text-slate-500 h-5 px-2">Active Client</Badge>
-                        {role === "ADMIN" && (
-                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button variant="ghost" size="icon" className="h-6 w-6 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
-                                    setEditingClient(client);
-                                    setEditOpen(true);
-                                }}>
-                                    <Pencil className="w-3.5 h-3.5" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-6 w-6 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteClient(client.id)}>
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                </Button>
-                            </div>
-                        )}
-                    </div>
-                  </div>
-               </div>
-
-               <div className="space-y-4 mb-8">
-                  <div className="flex items-center gap-3 text-sm text-slate-500">
-                    <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-lg"><Mail className="w-4 h-4" /></div>
-                    <span className="truncate">{client.email}</span>
-                  </div>
-                  {client.phone && (
-                    <div className="flex items-center gap-3 text-sm text-slate-500">
-                      <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-lg"><Phone className="w-4 h-4" /></div>
-                      <span>{client.phone}</span>
-                    </div>
-                  )}
-                  {client.address && (
-                    <div className="flex items-center gap-3 text-sm text-slate-500">
-                      <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-lg"><MapPin className="w-4 h-4" /></div>
-                      <span className="truncate">{client.address}</span>
-                    </div>
-                  )}
-               </div>
-
-               <div className="flex items-center justify-between pt-6 border-t border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-blue-500" />
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">{client._count.projects} Projects</span>
-                  </div>
-                  <Button variant="ghost" size="sm" className="text-orange-500 hover:text-orange-600 hover:bg-orange-50 p-0 h-auto gap-1">
-                    Details <ExternalLink className="w-3 h-3" />
-                  </Button>
-               </div>
-            </Card>
-          ))
-        )}
-      </div>
-
-      {/* Edit Dialog */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Client Profile</DialogTitle>
-            </DialogHeader>
-            {editingClient && (
-                <form onSubmit={handleEditClient} className="space-y-4 pt-4">
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Full Name / Company</label>
-                        <Input name="name" defaultValue={editingClient.name} required />
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Email Address</label>
-                        <Input name="email" type="email" defaultValue={editingClient.email} required />
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Phone Number</label>
-                        <Input name="phone" defaultValue={editingClient.phone || ""} />
-                    </div>
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Physical Address</label>
-                        <Input name="address" defaultValue={editingClient.address || ""} />
-                    </div>
-                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
-                        {creating ? "Updating..." : "Update Client Profile"}
-                    </Button>
-                </form>
-            )}
-          </DialogContent>
-      </Dialog>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditingClient(null); }}><DialogContent><DialogHeader><DialogTitle>{editingClient ? "Edit client" : "Add client"}</DialogTitle><DialogDescription>Store accurate contact information for this client.</DialogDescription></DialogHeader><form onSubmit={handleSubmit} className="grid gap-4 pt-2 sm:grid-cols-2"><label className="space-y-1.5 text-xs font-semibold sm:col-span-2">Name or company<Input name="name" defaultValue={editingClient?.name} required /></label><label className="space-y-1.5 text-xs font-semibold">Email<Input name="email" type="email" defaultValue={editingClient?.email} required /></label><label className="space-y-1.5 text-xs font-semibold">Phone<Input name="phone" defaultValue={editingClient?.phone || ""} /></label><label className="space-y-1.5 text-xs font-semibold sm:col-span-2">Address<Input name="address" defaultValue={editingClient?.address || ""} /></label><Button disabled={saving} className="bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : editingClient ? "Save changes" : "Create client"}</Button></form></DialogContent></Dialog>
+      <Dialog open={Boolean(viewingClient)} onOpenChange={(open) => { if (!open) setViewingClient(null); }}><DialogContent><DialogHeader><DialogTitle>Client details</DialogTitle><DialogDescription>Contact and relationship summary.</DialogDescription></DialogHeader>{viewingClient && <div className="space-y-4"><div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 dark:bg-emerald-500/10"><Avatar className="h-12 w-12"><AvatarFallback className="bg-[#166534] font-bold text-white">{initials(viewingClient.name)}</AvatarFallback></Avatar><div><h3 className="font-bold">{viewingClient.name}</h3><p className="text-xs text-emerald-800">{viewingClient._count.projects} connected projects</p></div></div><div className="space-y-3 text-sm"><p className="flex gap-2"><Mail className="h-4 w-4 text-emerald-700" />{viewingClient.email}</p><p className="flex gap-2"><Phone className="h-4 w-4 text-emerald-700" />{viewingClient.phone || "No phone"}</p><p className="flex gap-2"><MapPin className="h-4 w-4 text-emerald-700" />{viewingClient.address || "No address"}</p></div></div>}</DialogContent></Dialog>
     </div>
   );
 }

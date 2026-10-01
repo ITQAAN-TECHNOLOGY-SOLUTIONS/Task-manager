@@ -1,367 +1,489 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
+import useSWR from "swr";
 import {
+  BriefcaseBusiness,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  CircleDollarSign,
+  Clock3,
+  FilterX,
+  FolderKanban,
+  MoreHorizontal,
+  Pencil,
   Plus,
   Search,
-  Filter,
-  Grid3x3,
-  List,
-  MoreVertical,
-  Calendar,
-  CheckCircle2,
-  TrendingUp,
-  Star,
-  Pencil,
   Trash2,
+  Users,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
+import { toast } from "react-toastify";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useSession } from "next-auth/react";
-import { toast } from "react-toastify";
+import { Textarea } from "@/components/ui/textarea";
+
+const fetcher = (url: string) => fetch(url).then((response) => response.json());
+
+interface ProjectTask {
+  id: string;
+  title: string;
+  status: "PENDING" | "IN_PROGRESS" | "COMPLETED";
+  assignee?: { id: string; name: string; email: string } | null;
+}
 
 interface Project {
   id: string;
   name: string;
-  description: string;
+  description: string | null;
   status: string;
   budget: number;
-  client?: { name: string };
-  clientId?: string;
+  createdAt: string;
+  updatedAt: string;
+  client?: { id: string; name: string; email: string } | null;
+  clientId?: string | null;
+  tasks: ProjectTask[];
   _count: { tasks: number };
 }
 
 interface Client {
   id: string;
   name: string;
+  email: string;
+}
+
+interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_CLIENTS: Client[] = [];
+const EMPTY_STAFF: StaffMember[] = [];
+
+const projectStatusOptions = ["PLANNED", "ONGOING", "COMPLETED", "ON_HOLD"];
+
+const statusStyles: Record<string, string> = {
+  PLANNED: "bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300",
+  ACTIVE: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  ONGOING: "bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300",
+  COMPLETED: "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  ON_HOLD: "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300",
+};
+
+function normalizeStatus(status: string) {
+  return status.trim().toUpperCase().replaceAll(" ", "_").replaceAll("-", "_");
+}
+
+function statusLabel(status: string) {
+  return normalizeStatus(status)
+    .split("_")
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function initials(name: string) {
+  return name.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+}
+
+function uniqueAssignees(tasks: ProjectTask[]) {
+  const people = new Map<string, NonNullable<ProjectTask["assignee"]>>();
+  tasks.forEach((task) => {
+    if (task.assignee) people.set(task.assignee.id, task.assignee);
+  });
+  return Array.from(people.values());
+}
+
+async function responseError(response: Response, fallback: string) {
+  try {
+    const body = await response.json();
+    return body.error || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export default function ProjectsPage() {
-    const { data: session } = useSession();
-    const role = (session?.user as any)?.role;
-    
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [clients, setClients] = useState<Client[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [open, setOpen] = useState(false);
-    const [clientId, setClientId] = useState("");
-    const [creating, setCreating] = useState(false);
-    const [editOpen, setEditOpen] = useState(false);
-    const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const { data: session } = useSession();
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const canManage = role === "ADMIN" || role === "MANAGER";
 
-    const fetchProjects = async () => {
-      try {
-        const res = await fetch(`/api/projects?q=${searchTerm}`);
-        const json = await res.json();
-        if (res.ok) {
-          setProjects(json.data);
-        } else {
-          toast.error(json.error || "Failed to fetch projects");
-        }
-      } catch (error) {
-        console.error(error);
-        toast.error("Failed to connect to the server");
-      } finally {
-        setLoading(false);
-      }
+  const { data: projectsResponse, mutate: mutateProjects, isLoading } = useSWR("/api/projects", fetcher, { revalidateOnFocus: false });
+  const { data: clientsResponse } = useSWR(canManage ? "/api/clients" : null, fetcher, { revalidateOnFocus: false });
+  const { data: staffResponse } = useSWR(canManage ? "/api/team" : null, fetcher, { revalidateOnFocus: false });
+
+  const projects = (projectsResponse?.data as Project[] | undefined) ?? EMPTY_PROJECTS;
+  const clients = (clientsResponse?.data as Client[] | undefined) ?? EMPTY_CLIENTS;
+  const staff = (staffResponse?.data as StaffMember[] | undefined) ?? EMPTY_STAFF;
+
+  const [search, setSearch] = useState("");
+  const [projectStatus, setProjectStatus] = useState("ALL");
+  const [taskStatus, setTaskStatus] = useState("ALL");
+  const [clientFilter, setClientFilter] = useState("ALL");
+  const [assigneeFilter, setAssigneeFilter] = useState("ALL");
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [selectedClientId, setSelectedClientId] = useState("none");
+  const [selectedStatus, setSelectedStatus] = useState("PLANNED");
+  const [saving, setSaving] = useState(false);
+
+  const availableStatuses = useMemo(
+    () => Array.from(new Set([...projectStatusOptions, ...projects.map((project) => normalizeStatus(project.status))])),
+    [projects],
+  );
+
+  const filteredProjects = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return projects.filter((project) => {
+      const projectAssignees = uniqueAssignees(project.tasks);
+      const searchableText = [
+        project.name,
+        project.description,
+        project.client?.name,
+        ...project.tasks.map((task) => task.title),
+        ...projectAssignees.map((person) => person.name),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      const matchesSearch = !query || searchableText.includes(query);
+      const matchesProjectStatus = projectStatus === "ALL" || normalizeStatus(project.status) === projectStatus;
+      const matchesTaskStatus = taskStatus === "ALL" || project.tasks.some((task) => task.status === taskStatus);
+      const matchesClient =
+        clientFilter === "ALL" ||
+        (clientFilter === "UNASSIGNED" ? !project.client : project.client?.id === clientFilter);
+      const matchesAssignee =
+        assigneeFilter === "ALL" ||
+        (assigneeFilter === "UNASSIGNED"
+          ? project.tasks.every((task) => !task.assignee)
+          : project.tasks.some((task) => task.assignee?.id === assigneeFilter));
+
+      return matchesSearch && matchesProjectStatus && matchesTaskStatus && matchesClient && matchesAssignee;
+    });
+  }, [assigneeFilter, clientFilter, projectStatus, projects, search, taskStatus]);
+
+  const hasFilters = Boolean(search) || projectStatus !== "ALL" || taskStatus !== "ALL" || clientFilter !== "ALL" || assigneeFilter !== "ALL";
+  const completedProjects = projects.filter((project) => normalizeStatus(project.status) === "COMPLETED").length;
+  const ongoingProjects = projects.filter((project) => ["ACTIVE", "ONGOING"].includes(normalizeStatus(project.status))).length;
+  const totalBudget = projects.reduce((total, project) => total + Number(project.budget || 0), 0);
+
+  const clearFilters = () => {
+    setSearch("");
+    setProjectStatus("ALL");
+    setTaskStatus("ALL");
+    setClientFilter("ALL");
+    setAssigneeFilter("ALL");
+  };
+
+  const openCreateProject = () => {
+    setSelectedClientId("none");
+    setSelectedStatus("PLANNED");
+    setCreateOpen(true);
+  };
+
+  const openEditProject = (project: Project) => {
+    setEditingProject(project);
+    setSelectedClientId(project.client?.id || "none");
+    const currentStatus = normalizeStatus(project.status);
+    setSelectedStatus(currentStatus === "ACTIVE" ? "ONGOING" : currentStatus);
+    setEditOpen(true);
+  };
+
+  const handleCreateProject = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    const formData = new FormData(event.currentTarget);
+    const body = {
+      name: formData.get("name"),
+      description: formData.get("description"),
+      budget: formData.get("budget"),
+      clientId: selectedClientId === "none" ? null : selectedClientId,
+      status: selectedStatus,
     };
 
-    const fetchClients = async () => {
-      try {
-        const res = await fetch("/api/clients");
-        const json = await res.json();
-        if (res.ok) setClients(json.data);
-      } catch (error) {
-        console.error(error);
+    try {
+      const response = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not create project"));
+        return;
       }
+      toast.success("Project created");
+      setCreateOpen(false);
+      await mutateProjects();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEditProject = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingProject) return;
+    setSaving(true);
+    const formData = new FormData(event.currentTarget);
+    const body = {
+      name: formData.get("name"),
+      description: formData.get("description"),
+      budget: formData.get("budget"),
+      clientId: selectedClientId === "none" ? null : selectedClientId,
+      status: selectedStatus,
     };
 
-    useEffect(() => {
-      fetchProjects();
-      fetchClients();
-    }, [searchTerm]);
-
-    const handleAddProject = async (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      setCreating(true);
-      const formData = new FormData(e.currentTarget);
-      const body = {
-        name: formData.get("name"),
-        description: formData.get("description"),
-        budget: formData.get("budget"),
-        clientId: clientId === "none" ? null : clientId,
-      };
-
-      try {
-        const res = await fetch("/api/projects", {
-          method: "POST",
-          body: JSON.stringify(body),
-          headers: { "Content-Type": "application/json" },
-        });
-        const json = await res.json();
-        if (res.ok) {
-          toast.success("Project created successfully!");
-          setOpen(false);
-          fetchProjects();
-          setClientId("");
-        } else {
-          toast.error(json.error || "Failed to create project");
-        }
-      } catch (error) {
-        console.error(error);
-        toast.error("A network error occurred");
-      } finally {
-        setCreating(false);
+    try {
+      const response = await fetch(`/api/projects/${editingProject.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not update project"));
+        return;
       }
-    };
+      toast.success("Project updated");
+      setEditOpen(false);
+      setEditingProject(null);
+      await mutateProjects();
+    } catch {
+      toast.error("Network error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const handleDeleteProject = async (id: string) => {
-      if (!confirm("Are you sure you want to delete this project? All associated tasks will be removed.")) return;
-      try {
-        const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-        if (res.ok) {
-          toast.success("Project deleted");
-          fetchProjects();
-        } else {
-          toast.error("Failed to delete project");
-        }
-      } catch (error) {
-        toast.error("Network error");
+  const handleDeleteProject = async (project: Project) => {
+    if (!confirm(`Delete ${project.name} and all of its tasks?`)) return;
+    try {
+      const response = await fetch(`/api/projects/${project.id}`, { method: "DELETE" });
+      if (!response.ok) {
+        toast.error(await responseError(response, "Could not delete project"));
+        return;
       }
-    };
+      toast.success("Project deleted");
+      await mutateProjects();
+    } catch {
+      toast.error("Network error");
+    }
+  };
 
-    const handleEditProject = async (e: React.FormEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      if (!editingProject) return;
-      setCreating(true);
-      const formData = new FormData(e.currentTarget);
-      const body = {
-        name: formData.get("name"),
-        description: formData.get("description"),
-        budget: formData.get("budget"),
-        clientId: clientId === "none" ? null : clientId,
-        status: formData.get("status"),
-      };
-
-      try {
-        const res = await fetch(`/api/projects/${editingProject.id}`, {
-          method: "PATCH",
-          body: JSON.stringify(body),
-          headers: { "Content-Type": "application/json" },
-        });
-        if (res.ok) {
-          toast.success("Project updated!");
-          setEditOpen(false);
-          setEditingProject(null);
-          fetchProjects();
-        } else {
-          const json = await res.json();
-          toast.error(json.error || "Failed to update project");
-        }
-      } catch (error) {
-        toast.error("Network error");
-      } finally {
-        setCreating(false);
-      }
-    };
-
-    return (
-      <div className="p-8 max-w-[1600px] mx-auto space-y-8 animate-in fade-in duration-500">
-        <div className="flex justify-between items-end">
-          <div>
-            <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Projects</h1>
-            <p className="text-slate-500">Manage and track your project portfolio</p>
-          </div>
-          {role === "ADMIN" && (
-            <Dialog open={open} onOpenChange={setOpen}>
-              <DialogTrigger asChild>
-                <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 h-12 px-6 rounded-xl shadow-lg shadow-orange-500/30">
-                  <Plus className="w-5 h-5" /> New Project
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Start New Project</DialogTitle>
-                </DialogHeader>
-                <form onSubmit={handleAddProject} className="space-y-4 pt-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Project Name</label>
-                    <Input name="name" placeholder="Enter project name..." required />
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Assign to Client</label>
-                    <Select value={clientId} onValueChange={setClientId}>
-                      <SelectTrigger><SelectValue placeholder="Select Client (Optional)" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">No Client</SelectItem>
-                        {clients.map(c => (
-                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Budget (USD)</label>
-                    <Input name="budget" type="number" step="0.01" placeholder="0.00" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Description</label>
-                    <Input name="description" placeholder="Short summary of the project..." />
-                  </div>
-
-                  <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600 h-10">
-                    {creating ? "Initializing..." : "Initialize Project"}
-                  </Button>
-                </form>
-              </DialogContent>
-            </Dialog>
-          )}
+  return (
+    <div className="space-y-6 pb-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Project Management</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Track project status, tasks, clients and assigned staff.</p>
         </div>
-
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Search projects..."
-          className="pl-10 h-12 rounded-xl"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {loading ? (
-          <p>Loading projects...</p>
-        ) : projects.length === 0 ? (
-          <p>No projects found.</p>
-        ) : (
-          projects.map((project) => (
-            <Card key={project.id} className="p-6 hover:shadow-xl transition-all border-slate-200 dark:border-slate-800 group relative">
-              <div className="flex justify-between items-start mb-6">
-                 <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center text-white shadow-lg">
-                    <TrendingUp className="w-7 h-7" />
-                 </div>
-                 <div className="flex gap-2">
-                    <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border-none">
-                        {project.status}
-                    </Badge>
-                    {role === "ADMIN" && (
-                        <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
-                                setEditingProject(project);
-                                setClientId(project.clientId || "none");
-                                setEditOpen(true);
-                            }}>
-                                <Pencil className="w-4 h-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteProject(project.id)}>
-                                <Trash2 className="w-4 h-4" />
-                            </Button>
-                        </div>
-                    )}
-                 </div>
-              </div>
-
-              <h3 className="text-xl font-bold mb-2 group-hover:text-orange-500 transition-colors uppercase tracking-tight">{project.name}</h3>
-              {project.client?.name && (
-                <p className="text-xs font-bold text-blue-500 mb-1">CLIENT: {project.client.name}</p>
-              )}
-              <p className="text-sm text-slate-500 mb-6 line-clamp-2">{project.description || "No description provided."}</p>
-
-              <div className="space-y-4 mb-6">
-                 <div className="flex justify-between text-sm">
-                    <span className="text-slate-500">Tasks</span>
-                    <span className="font-bold">{project._count.tasks} total</span>
-                 </div>
-                 <Progress value={Math.min(project._count.tasks * 10, 100)} className="h-2" />
-              </div>
-
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-                 <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-slate-400" />
-                    <span className="text-xs text-slate-500">Live Project</span>
-                 </div>
-                 <div className="text-right">
-                    <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Budget</p>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">${project.budget?.toLocaleString() || "0"}</p>
-                 </div>
-              </div>
-            </Card>
-          ))
+        {canManage && (
+          <Button className="h-10 bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreateProject}>
+            <Plus className="h-4 w-4" /> New project
+          </Button>
         )}
-      </div>
+      </header>
 
-      {/* Edit Dialog */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Project</DialogTitle>
-            </DialogHeader>
-            {editingProject && (
-                <form onSubmit={handleEditProject} className="space-y-4 pt-4">
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Project Name</label>
-                        <Input name="name" defaultValue={editingProject.name} required />
-                    </div>
-                    
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Status</label>
-                        <Select name="status" defaultValue={editingProject.status}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="PLANNED">Planned</SelectItem>
-                                <SelectItem value="ONGOING">Ongoing</SelectItem>
-                                <SelectItem value="COMPLETED">Completed</SelectItem>
-                                <SelectItem value="ON_HOLD">On Hold</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: "Total projects", value: projects.length, icon: FolderKanban, helper: "Full portfolio" },
+          { label: "Ongoing", value: ongoingProjects, icon: Clock3, helper: "Active work" },
+          { label: "Completed", value: completedProjects, icon: CheckCircle2, helper: "Finished projects" },
+          { label: "Total budget", value: `$${totalBudget.toLocaleString()}`, icon: CircleDollarSign, helper: "All projects" },
+        ].map((item) => (
+          <Card key={item.label} className="rounded-xl border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-400"><item.icon className="h-5 w-5" /></div>
+              <div><p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{item.label}</p><div className="flex items-baseline gap-2"><strong className="text-2xl text-slate-950 dark:text-white">{item.value}</strong><span className="text-[10px] text-slate-400">{item.helper}</span></div></div>
+            </div>
+          </Card>
+        ))}
+      </section>
 
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Assign to Client</label>
-                        <Select value={clientId} onValueChange={setClientId}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">No Client</SelectItem>
-                                {clients.map(c => (
-                                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
+      <Card className="gap-0 rounded-xl border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(240px,1.4fr)_repeat(4,minmax(150px,1fr))_auto]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search projects, tasks or staff..." className="h-10 bg-slate-50 pl-9 dark:bg-slate-950" />
+          </div>
+          <Select value={projectStatus} onValueChange={setProjectStatus}>
+            <SelectTrigger className="h-10"><SelectValue placeholder="Project status" /></SelectTrigger>
+            <SelectContent><SelectItem value="ALL">All project statuses</SelectItem>{availableStatuses.map((status) => <SelectItem key={status} value={status}>{statusLabel(status)}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={taskStatus} onValueChange={setTaskStatus}>
+            <SelectTrigger className="h-10"><SelectValue placeholder="Task status" /></SelectTrigger>
+            <SelectContent><SelectItem value="ALL">All task statuses</SelectItem><SelectItem value="PENDING">Pending tasks</SelectItem><SelectItem value="IN_PROGRESS">In-progress tasks</SelectItem><SelectItem value="COMPLETED">Completed tasks</SelectItem></SelectContent>
+          </Select>
+          <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+            <SelectTrigger className="h-10"><SelectValue placeholder="Assigned staff" /></SelectTrigger>
+            <SelectContent><SelectItem value="ALL">All staff</SelectItem><SelectItem value="UNASSIGNED">Unassigned only</SelectItem>{staff.map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={clientFilter} onValueChange={setClientFilter}>
+            <SelectTrigger className="h-10"><SelectValue placeholder="Client" /></SelectTrigger>
+            <SelectContent><SelectItem value="ALL">All clients</SelectItem><SelectItem value="UNASSIGNED">No client</SelectItem>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>)}</SelectContent>
+          </Select>
+          <Button variant="outline" className="h-10" disabled={!hasFilters} onClick={clearFilters}><FilterX className="h-4 w-4" /><span className="xl:hidden 2xl:inline">Clear</span></Button>
+        </div>
+        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-400 dark:border-slate-800">
+          <span>Showing <strong className="text-slate-700 dark:text-slate-200">{filteredProjects.length}</strong> of {projects.length} projects</span>
+          {hasFilters && <Badge variant="outline" className="border-emerald-200 text-[10px] text-emerald-700">Filters active</Badge>}
+        </div>
+      </Card>
 
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Budget (USD)</label>
-                        <Input name="budget" type="number" step="0.01" defaultValue={editingProject.budget} />
-                    </div>
+      {isLoading ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => <div key={index} className="h-72 animate-pulse rounded-xl bg-white dark:bg-slate-900" />)}
+        </div>
+      ) : filteredProjects.length === 0 ? (
+        <Card className="items-center rounded-xl border-dashed py-16 text-center">
+          <BriefcaseBusiness className="h-10 w-10 text-slate-300" />
+          <div><h2 className="font-semibold text-slate-600 dark:text-slate-300">No projects found</h2><p className="mt-1 text-xs text-slate-400">Change the filters or create a new project.</p></div>
+          {hasFilters && <Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredProjects.map((project) => {
+            const completedTasks = project.tasks.filter((task) => task.status === "COMPLETED").length;
+            const inProgressTasks = project.tasks.filter((task) => task.status === "IN_PROGRESS").length;
+            const pendingTasks = project.tasks.filter((task) => task.status === "PENDING").length;
+            const progress = project.tasks.length ? Math.round((completedTasks / project.tasks.length) * 100) : 0;
+            const assignees = uniqueAssignees(project.tasks);
+            const normalizedStatus = normalizeStatus(project.status);
 
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Description</label>
-                        <Input name="description" defaultValue={editingProject.description || ""} />
-                    </div>
+            return (
+              <Card key={project.id} className="gap-5 rounded-xl border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="grid h-11 w-11 place-items-center rounded-xl bg-[#123c2d] text-white shadow-sm"><FolderKanban className="h-5 w-5" /></div>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset ${statusStyles[normalizedStatus] || statusStyles.PLANNED}`}>{statusLabel(project.status)}</span>
+                    {canManage && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm"><MoreHorizontal /></Button></DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => openEditProject(project)}><Pencil /> Edit project</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onClick={() => handleDeleteProject(project)}><Trash2 /> Delete project</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                </div>
 
-                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600">
-                        {creating ? "Updating..." : "Update Project"}
-                    </Button>
-                </form>
-            )}
-          </DialogContent>
+                <div>
+                  <h2 className="truncate text-lg font-bold text-slate-900 dark:text-white">{project.name}</h2>
+                  <p className="mt-1 line-clamp-2 min-h-10 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{project.description || "No project description provided."}</p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs"><span className="font-medium text-slate-500">Task completion</span><strong className="text-emerald-800 dark:text-emerald-400">{progress}%</strong></div>
+                  <Progress value={progress} className="h-2" />
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-slate-50 px-2 py-2 dark:bg-slate-950"><strong className="block text-sm text-slate-900 dark:text-white">{pendingTasks}</strong><span className="text-[9px] text-slate-400">Pending</span></div>
+                    <div className="rounded-lg bg-blue-50 px-2 py-2 dark:bg-blue-500/10"><strong className="block text-sm text-blue-700 dark:text-blue-300">{inProgressTasks}</strong><span className="text-[9px] text-slate-400">In progress</span></div>
+                    <div className="rounded-lg bg-emerald-50 px-2 py-2 dark:bg-emerald-500/10"><strong className="block text-sm text-emerald-700 dark:text-emerald-300">{completedTasks}</strong><span className="text-[9px] text-slate-400">Completed</span></div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400"><Building2 className="h-3.5 w-3.5" /> Client</p>
+                    <p className="mt-1 max-w-36 truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{project.client?.name || "No client"}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Budget</p>
+                    <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">${Number(project.budget || 0).toLocaleString()}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div className="flex -space-x-2">
+                    {assignees.slice(0, 4).map((person) => <Avatar key={person.id} className="h-7 w-7 border-2 border-white dark:border-slate-900" title={person.name}><AvatarFallback className="bg-emerald-100 text-[9px] font-bold text-emerald-800">{initials(person.name)}</AvatarFallback></Avatar>)}
+                    {assignees.length > 4 && <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-100 text-[9px] font-bold text-slate-500 dark:border-slate-900 dark:bg-slate-800">+{assignees.length - 4}</span>}
+                    {!assignees.length && <span className="flex items-center gap-1 text-[10px] text-slate-400"><Users className="h-3.5 w-3.5" /> No staff assigned</span>}
+                  </div>
+                  <span className="flex items-center gap-1 text-[10px] text-slate-400"><CalendarDays className="h-3.5 w-3.5" /> Updated {new Date(project.updatedAt).toLocaleDateString()}</span>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Create project</DialogTitle><DialogDescription>Add the project details, client and initial status.</DialogDescription></DialogHeader>
+          <ProjectForm clients={clients} clientId={selectedClientId} setClientId={setSelectedClientId} status={selectedStatus} setStatus={setSelectedStatus} saving={saving} onSubmit={handleCreateProject} submitLabel="Create project" />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editOpen} onOpenChange={(open) => { setEditOpen(open); if (!open) setEditingProject(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>Edit project</DialogTitle><DialogDescription>Update project information and portfolio status.</DialogDescription></DialogHeader>
+          {editingProject && <ProjectForm project={editingProject} clients={clients} clientId={selectedClientId} setClientId={setSelectedClientId} status={selectedStatus} setStatus={setSelectedStatus} saving={saving} onSubmit={handleEditProject} submitLabel="Save changes" />}
+        </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function ProjectForm({
+  project,
+  clients,
+  clientId,
+  setClientId,
+  status,
+  setStatus,
+  saving,
+  onSubmit,
+  submitLabel,
+}: {
+  project?: Project;
+  clients: Client[];
+  clientId: string;
+  setClientId: (value: string) => void;
+  status: string;
+  setStatus: (value: string) => void;
+  saving: boolean;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  submitLabel: string;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="grid gap-4 pt-2 sm:grid-cols-2">
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Project name<Input name="name" defaultValue={project?.name} required /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Project status
+        <Select value={status} onValueChange={setStatus}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{projectStatusOptions.map((option) => <SelectItem key={option} value={option}>{statusLabel(option)}</SelectItem>)}</SelectContent></Select>
+      </label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Client
+        <Select value={clientId} onValueChange={setClientId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No client</SelectItem>{clients.map((client) => <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>)}</SelectContent></Select>
+      </label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Budget (USD)<Input name="budget" type="number" min="0" step="0.01" defaultValue={project?.budget || 0} /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Description<Textarea name="description" rows={4} defaultValue={project?.description || ""} placeholder="Project summary and goals..." /></label>
+      <Button type="submit" disabled={saving} className="mt-1 bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : submitLabel}</Button>
+    </form>
   );
 }

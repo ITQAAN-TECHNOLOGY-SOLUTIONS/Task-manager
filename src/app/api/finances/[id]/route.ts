@@ -14,7 +14,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const { amount, type, description, date, projectId } = body;
+    const { amount, type, description, date, projectId, clientId } = body;
+
+    if (amount !== undefined && (!Number.isFinite(Number(amount)) || Number(amount) <= 0)) {
+      return jsonError("Amount must be greater than zero", 400);
+    }
+    if (type && type !== "INCOME" && type !== "EXPENSE") {
+      return jsonError("Invalid finance type", 400);
+    }
 
     const updated = await db.finance.update({
       where: { id },
@@ -24,9 +31,11 @@ export async function PATCH(request: Request, context: RouteContext) {
         ...(description !== undefined ? { description } : {}),
         ...(date ? { date: new Date(date) } : {}),
         ...(projectId !== undefined ? { projectId: projectId === "none" ? null : projectId } : {}),
+        ...(clientId !== undefined ? { clientId: clientId === "none" ? null : clientId } : {}),
       },
       include: {
         project: true,
+        client: true,
       },
     });
 

@@ -55,6 +55,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       description?: string | null;
       status?: string;
       clientId?: string | null;
+      budget?: number;
     } = {};
 
     if (body?.name) data.name = body.name.trim();
@@ -62,6 +63,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       data.description = body.description ? String(body.description).trim() : null;
     }
     if (body?.status) data.status = String(body.status).trim();
+    if (Object.prototype.hasOwnProperty.call(body, "budget")) {
+      const budget = Number(body.budget);
+      if (!Number.isFinite(budget) || budget < 0) {
+        return jsonError("Budget must be a positive number", 400);
+      }
+      data.budget = budget;
+    }
 
     if (Object.prototype.hasOwnProperty.call(body, "clientId")) {
       const nextClientId = body.clientId ? String(body.clientId).trim() : null;

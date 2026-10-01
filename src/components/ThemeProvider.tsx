@@ -32,8 +32,9 @@ function getInitialLanguage(): Language {
 }
 
 function getInitialColor(): string {
-  if (typeof window === "undefined") return "#f97316";
-  return localStorage.getItem("primaryColor") || "#f97316";
+  if (typeof window === "undefined") return "#166534";
+  const savedColor = localStorage.getItem("primaryColor");
+  return !savedColor || savedColor === "#f97316" ? "#166534" : savedColor;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {

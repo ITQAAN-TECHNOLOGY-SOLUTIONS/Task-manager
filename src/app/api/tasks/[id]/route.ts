@@ -79,7 +79,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const task = await db.task.findUnique({
       where: { id: String(id) },
-      select: { assigneeId: true },
+      select: { assigneeId: true, status: true },
     });
 
     if (!task) return jsonError("Task not found", 404);

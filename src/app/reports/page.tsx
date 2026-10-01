@@ -1,56 +1,78 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useMemo, useState } from "react";
+import useSWR from "swr";
 import {
-  BarChart3,
-  PieChart as PieChartIcon,
-  TrendingUp,
-  Briefcase,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
-  FileBarChart,
+  BarChart3,
+  BriefcaseBusiness,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  CircleDollarSign,
   Download,
-  Calendar,
-  MoreVertical,
+  FileSpreadsheet,
+  FileText,
+  Search,
+  TrendingDown,
+  TrendingUp,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import {
-  BarChart,
   Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-  PieChart,
-  Pie,
 } from "recharts";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const fetcher = async (url: string) => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Unable to load report");
+  return response.json();
+};
+
+interface ProjectPerformance {
+  id: string;
+  name: string;
+  totalTasks: number;
+  completedTasks: number;
+  progress: number;
+}
 
 interface ReportSummary {
   totalProjects: number;
   totalTasks: number;
+  totalClients: number;
+  totalStaff: number;
+  overdueTasks: number;
+  completionRate: number;
   statusBreakdown: Record<string, number>;
   priorityBreakdown: Record<string, number>;
-  projectPerformance: Array<{
-    id: string;
-    name: string;
-    totalTasks: number;
-    completedTasks: number;
-    progress: number;
-  }>;
+  projectPerformance: ProjectPerformance[];
   finance: {
     totalIncome: number;
     totalExpense: number;
@@ -58,338 +80,295 @@ interface ReportSummary {
   };
 }
 
-const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444"];
+const STATUS_COLORS: Record<string, string> = {
+  COMPLETED: "#15803d",
+  IN_PROGRESS: "#22c55e",
+  PENDING: "#bbf7d0",
+};
+
+const PRIORITY_COLORS: Record<string, string> = {
+  LOW: "#166534",
+  MEDIUM: "#4ade80",
+  HIGH: "#f59e0b",
+  CRITICAL: "#ef4444",
+};
+
+const timeframeLabels: Record<string, string> = {
+  WEEKLY: "Last 7 days",
+  MONTHLY: "Last 30 days",
+  YEARLY: "Last 12 months",
+  ALL: "All time",
+};
+
+const formatLabel = (value: string) =>
+  value
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/^./, (letter) => letter.toUpperCase());
+
+const formatMoney = (value: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(value);
 
 export default function ReportsPage() {
-  const [data, setData] = useState<ReportSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [timeframe, setTimeframe] = useState("YEARLY"); // WEEKLY or YEARLY
-  const [mounted, setMounted] = useState(false);
+  const [timeframe, setTimeframe] = useState("YEARLY");
+  const [search, setSearch] = useState("");
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+  const { data: response, error, isLoading } = useSWR(
+    `/api/report/summary?timeframe=${timeframe}`,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
+  const data = response?.data as ReportSummary | undefined;
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const statusData = useMemo(
+    () =>
+      data
+        ? Object.entries(data.statusBreakdown).map(([name, value]) => ({ name, value }))
+        : [],
+    [data],
+  );
+  const priorityData = useMemo(
+    () =>
+      data
+        ? Object.entries(data.priorityBreakdown).map(([name, value]) => ({ name, value }))
+        : [],
+    [data],
+  );
+  const filteredProjects = useMemo(() => {
+    if (!data) return [];
+    const term = search.trim().toLowerCase();
+    return term
+      ? data.projectPerformance.filter((project) => project.name.toLowerCase().includes(term))
+      : data.projectPerformance;
+  }, [data, search]);
+  const totalPages = Math.max(1, Math.ceil(filteredProjects.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedProjects = filteredProjects.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
 
-  useEffect(() => {
-    fetch(`/api/report/summary?timeframe=${timeframe}`)
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.data) setData(json.data);
-      })
-      .finally(() => setLoading(false));
-  }, [timeframe]);
-
-  const handleDownloadCSV = () => {
+  const downloadCsv = () => {
     if (!data) return;
-    const csvContent = "data:text/csv;charset=utf-8,"
-      + "Report Name,Value\n"
-      + `Total Projects,${data.totalProjects}\n`
-      + `Total Tasks,${data.totalTasks}\n`
-      + `Completed Tasks,${data.statusBreakdown["COMPLETED"] || 0}\n`
-      + `Net Profit,${data.finance.netProfit}\n`;
-
-    const encodedUri = encodeURI(csvContent);
+    const rows = [
+      ["Metric", "Value"],
+      ["Timeframe", timeframeLabels[timeframe]],
+      ["Projects created", data.totalProjects],
+      ["Tasks created", data.totalTasks],
+      ["Completed tasks", data.statusBreakdown.COMPLETED || 0],
+      ["Completion rate", `${data.completionRate}%`],
+      ["Income", data.finance.totalIncome],
+      ["Expenses", data.finance.totalExpense],
+      ["Net profit", data.finance.netProfit],
+      [],
+      ["Project", "Completed tasks", "Total tasks", "Progress"],
+      ...data.projectPerformance.map((project) => [
+        project.name,
+        project.completedTasks,
+        project.totalTasks,
+        `${project.progress}%`,
+      ]),
+    ];
+    const csv = rows
+      .map((row) => row.map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`).join(","))
+      .join("\n");
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Taskly_Report_${timeframe.toLowerCase()}.csv`);
-    document.body.appendChild(link);
+    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    link.download = `taskly-report-${timeframe.toLowerCase()}.csv`;
     link.click();
-    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
   };
 
-  const handleDownloadPDF = () => {
+  const downloadPdf = () => {
     if (!data) return;
-    const doc = new jsPDF();
-    doc.setFontSize(22);
-    doc.text(`Taskly ${timeframe} Report`, 14, 22);
-
-    doc.setFontSize(14);
-    doc.text("Executive Summary", 14, 35);
-    autoTable(doc, {
-      startY: 40,
+    const document = new jsPDF();
+    document.setFontSize(20);
+    document.text("Taskly Management Report", 14, 20);
+    document.setFontSize(10);
+    document.setTextColor(90);
+    document.text(timeframeLabels[timeframe], 14, 28);
+    autoTable(document, {
+      startY: 35,
       head: [["Metric", "Value"]],
       body: [
-        ["Total Projects", data.totalProjects],
-        ["Total Tasks", data.totalTasks],
-        ["Completed Tasks", data.statusBreakdown["COMPLETED"] || 0],
-        ["Net Profit ($)", data.finance.netProfit.toLocaleString()],
+        ["Projects created", data.totalProjects],
+        ["Tasks created", data.totalTasks],
+        ["Completed tasks", data.statusBreakdown.COMPLETED || 0],
+        ["Completion rate", `${data.completionRate}%`],
+        ["Net profit", formatMoney(data.finance.netProfit)],
       ],
+      headStyles: { fillColor: [18, 60, 45] },
     });
-
-    const finalY = (doc as any).lastAutoTable.finalY + 15;
-    doc.text("Project Performance", 14, finalY);
-    autoTable(doc, {
-      startY: finalY + 5,
-      head: [["Project Name", "Completed Tasks", "Total Tasks", "Progress (%)"]],
-      body: data.projectPerformance.map((p) => [
-        p.name, p.completedTasks, p.totalTasks, p.progress
+    const typedDocument = document as jsPDF & { lastAutoTable?: { finalY: number } };
+    const nextY = (typedDocument.lastAutoTable?.finalY ?? 75) + 12;
+    document.setFontSize(13);
+    document.setTextColor(20);
+    document.text("Project Performance", 14, nextY);
+    autoTable(document, {
+      startY: nextY + 5,
+      head: [["Project", "Completed", "Tasks", "Progress"]],
+      body: data.projectPerformance.map((project) => [
+        project.name,
+        project.completedTasks,
+        project.totalTasks,
+        `${project.progress}%`,
       ]),
+      headStyles: { fillColor: [18, 60, 45] },
     });
-
-    doc.save(`Taskly_Report_${timeframe.toLowerCase()}.pdf`);
+    document.save(`taskly-report-${timeframe.toLowerCase()}.pdf`);
   };
 
-  const handleDownloadExcel = () => {
+  const downloadExcel = () => {
     if (!data) return;
-    const wb = XLSX.utils.book_new();
-
-    const summaryData = [
-      { Metric: "Total Projects", Value: data.totalProjects },
-      { Metric: "Total Tasks", Value: data.totalTasks },
-      { Metric: "Completed Tasks", Value: data.statusBreakdown["COMPLETED"] || 0 },
-      { Metric: "Net Profit ($)", Value: data.finance.netProfit },
-    ];
-    const wsSummary = XLSX.utils.json_to_sheet(summaryData);
-    XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
-
-    const projectsData = data.projectPerformance.map(p => ({
-      "Project Name": p.name,
-      "Completed Tasks": p.completedTasks,
-      "Total Tasks": p.totalTasks,
-      "Progress (%)": p.progress
-    }));
-    const wsProjects = XLSX.utils.json_to_sheet(projectsData);
-    XLSX.utils.book_append_sheet(wb, wsProjects, "Projects");
-
-    XLSX.writeFile(wb, `Taskly_Report_${timeframe.toLowerCase()}.xlsx`);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet([
+        { Metric: "Timeframe", Value: timeframeLabels[timeframe] },
+        { Metric: "Projects created", Value: data.totalProjects },
+        { Metric: "Tasks created", Value: data.totalTasks },
+        { Metric: "Completed tasks", Value: data.statusBreakdown.COMPLETED || 0 },
+        { Metric: "Completion rate", Value: `${data.completionRate}%` },
+        { Metric: "Income", Value: data.finance.totalIncome },
+        { Metric: "Expenses", Value: data.finance.totalExpense },
+        { Metric: "Net profit", Value: data.finance.netProfit },
+      ]),
+      "Summary",
+    );
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(
+        data.projectPerformance.map((project) => ({
+          Project: project.name,
+          Completed: project.completedTasks,
+          Tasks: project.totalTasks,
+          "Progress (%)": project.progress,
+        })),
+      ),
+      "Projects",
+    );
+    XLSX.writeFile(workbook, `taskly-report-${timeframe.toLowerCase()}.xlsx`);
   };
 
-  if (loading || !mounted) {
+  if (isLoading) {
     return (
-      <div className="p-10 space-y-8 animate-pulse text-center">
-         <div className="flex justify-between items-center bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-100 dark:border-slate-800">
-            <div className="space-y-3">
-              <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded-lg"></div>
-              <div className="h-4 w-48 bg-slate-100 dark:bg-slate-900 rounded-md"></div>
-            </div>
-            <div className="h-12 w-32 bg-slate-200 dark:bg-slate-800 rounded-xl"></div>
-         </div>
-         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            {[1, 2, 3, 4].map(i => (
-              <div key={i} className="h-32 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800"></div>
-            ))}
-         </div>
-         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="h-[400px] bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800"></div>
-            <div className="h-[400px] bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800"></div>
-         </div>
+      <div className="space-y-6 pb-8">
+        <div className="h-20 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="h-28 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+          ))}
+        </div>
+        <div className="grid gap-4 xl:grid-cols-2">
+          <div className="h-96 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+          <div className="h-96 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+        </div>
       </div>
     );
   }
 
-  if (!data) return <div className="p-10 text-center">No report data available.</div>;
+  if (error || !data) {
+    return (
+      <Card className="grid min-h-64 place-items-center rounded-xl border-slate-200 p-8 text-center">
+        <div>
+          <AlertTriangle className="mx-auto mb-3 text-red-500" />
+          <h2 className="font-semibold">Could not load reports</h2>
+          <p className="mt-1 text-sm text-slate-500">Please refresh the page and try again.</p>
+        </div>
+      </Card>
+    );
+  }
 
-  const statusData = Object.entries(data.statusBreakdown).map(([name, value]) => ({ name, value }));
-  const priorityData = Object.entries(data.priorityBreakdown).map(([name, value]) => ({ name, value }));
+  const statCards = [
+    { label: "Projects created", value: data.totalProjects, detail: timeframeLabels[timeframe], icon: BriefcaseBusiness },
+    { label: "Tasks created", value: data.totalTasks, detail: `${data.completionRate}% completed`, icon: BarChart3 },
+    { label: "Completed tasks", value: data.statusBreakdown.COMPLETED || 0, detail: `${data.overdueTasks} overdue`, icon: CheckCircle2 },
+    { label: "Net profit", value: formatMoney(data.finance.netProfit), detail: `${formatMoney(data.finance.totalIncome)} income`, icon: CircleDollarSign },
+  ];
 
   return (
-    <div className="p-8 max-w-[1600px] mx-auto space-y-8">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm">
+    <div className="space-y-6 pb-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Internal Reports</h1>
-          <p className="text-slate-500">Comprehensive overview of projects, tasks, and finances</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Reports & Analytics</h1>
+          <p className="mt-1 text-sm text-slate-500">Accurate project, task and financial performance in one place.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto">
-            <button
-              onClick={() => setTimeframe("WEEKLY")}
-              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "WEEKLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
-            >
-              Weekly
-            </button>
-            <button
-              onClick={() => setTimeframe("MONTHLY")}
-              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "MONTHLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
-            >
-              Monthly
-            </button>
-            <button
-              onClick={() => setTimeframe("YEARLY")}
-              className={`px-3 md:px-4 py-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all ${timeframe === "YEARLY" ? "bg-white dark:bg-slate-700 shadow-sm text-orange-600" : "text-slate-500 hover:text-slate-700"}`}
-            >
-              Yearly
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={timeframe} onValueChange={(value) => { setTimeframe(value); setPage(1); }}>
+            <SelectTrigger className="w-40 bg-white dark:bg-slate-900"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="WEEKLY">Last 7 days</SelectItem>
+              <SelectItem value="MONTHLY">Last 30 days</SelectItem>
+              <SelectItem value="YEARLY">Last 12 months</SelectItem>
+              <SelectItem value="ALL">All time</SelectItem>
+            </SelectContent>
+          </Select>
           <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                  <Button className="bg-orange-600 hover:bg-orange-700 text-white rounded-xl gap-2 h-11 w-full sm:w-auto">
-                    <Download className="w-4 h-4" /> Download
-                  </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={handleDownloadPDF} className="gap-2">
-                      PDF Document (.pdf)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadExcel} className="gap-2">
-                      Excel Spreadsheet (.xlsx)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadCSV} className="gap-2">
-                      CSV File (.csv)
-                  </DropdownMenuItem>
-              </DropdownMenuContent>
+            <DropdownMenuTrigger asChild>
+              <Button className="bg-[#166534] text-white hover:bg-[#14532d]"><Download /> Export report</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={downloadPdf}><FileText /> PDF document</DropdownMenuItem>
+              <DropdownMenuItem onClick={downloadExcel}><FileSpreadsheet /> Excel spreadsheet</DropdownMenuItem>
+              <DropdownMenuItem onClick={downloadCsv}><Download /> CSV file</DropdownMenuItem>
+            </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </div>
+      </header>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <Card className="p-6 bg-blue-50 dark:bg-blue-900/10 border-blue-100 dark:border-blue-900/30">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-blue-500 text-white rounded-xl shadow-lg shadow-blue-500/30">
-              <Briefcase className="w-6 h-6" />
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map((item) => (
+          <Card key={item.label} className="rounded-xl border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-400"><item.icon className="h-5 w-5" /></div>
+              <div className="min-w-0"><p className="text-xs text-slate-500">{item.label}</p><p className="truncate text-2xl font-bold text-slate-950 dark:text-white">{item.value}</p><p className="truncate text-[10px] text-emerald-700 dark:text-emerald-400">{item.detail}</p></div>
             </div>
-            <div>
-              <p className="text-sm text-slate-500">Total Projects</p>
-              <h3 className="text-2xl font-bold">{data.totalProjects}</h3>
-            </div>
-          </div>
+          </Card>
+        ))}
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-[1fr_1fr_1.25fr]">
+        <Card className="rounded-xl border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div><h2 className="font-bold text-slate-900 dark:text-white">Task status</h2><p className="text-xs text-slate-500">Tasks created during this period</p></div>
+          <div className="h-60"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={statusData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={58} outerRadius={86} paddingAngle={3}>{statusData.map((item) => <Cell key={item.name} fill={STATUS_COLORS[item.name]} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div>
+          <div className="space-y-2">{statusData.map((item) => <div key={item.name} className="flex items-center justify-between text-xs"><span className="flex items-center gap-2 text-slate-500"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: STATUS_COLORS[item.name] }} />{formatLabel(item.name)}</span><strong>{item.value}</strong></div>)}</div>
         </Card>
 
-        <Card className="p-6 bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-900/30">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-emerald-500 text-white rounded-xl shadow-lg shadow-emerald-500/30">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">Tasks Completed</p>
-              <h3 className="text-2xl font-bold">{data.statusBreakdown["COMPLETED"] || 0}</h3>
-            </div>
-          </div>
+        <Card className="rounded-xl border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div><h2 className="font-bold text-slate-900 dark:text-white">Task priority</h2><p className="text-xs text-slate-500">Workload by urgency</p></div>
+          <div className="h-60"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={priorityData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={58} outerRadius={86} paddingAngle={3}>{priorityData.map((item) => <Cell key={item.name} fill={PRIORITY_COLORS[item.name]} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div>
+          <div className="space-y-2">{priorityData.map((item) => <div key={item.name} className="flex items-center justify-between text-xs"><span className="flex items-center gap-2 text-slate-500"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PRIORITY_COLORS[item.name] }} />{formatLabel(item.name)}</span><strong>{item.value}</strong></div>)}</div>
         </Card>
 
-        <Card className="p-6 bg-orange-50 dark:bg-orange-900/10 border-orange-100 dark:border-orange-900/30">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-orange-500 text-white rounded-xl shadow-lg shadow-orange-500/30">
-              <TrendingUp className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">Net Profit</p>
-              <h3 className="text-2xl font-bold">${data.finance.netProfit.toLocaleString()}</h3>
-            </div>
+        <Card className="rounded-xl border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-start justify-between"><div><h2 className="font-bold text-slate-900 dark:text-white">Financial overview</h2><p className="text-xs text-slate-500">Transactions during this period</p></div><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${data.finance.netProfit >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{data.finance.netProfit >= 0 ? "POSITIVE" : "NEGATIVE"}</span></div>
+          <div className="mt-8 space-y-5">
+            <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-4 dark:bg-emerald-500/10"><span className="flex items-center gap-3 text-sm font-medium text-emerald-800 dark:text-emerald-400"><TrendingUp /> Income</span><strong className="text-emerald-800 dark:text-emerald-400">{formatMoney(data.finance.totalIncome)}</strong></div>
+            <div className="flex items-center justify-between rounded-xl bg-red-50 p-4 dark:bg-red-500/10"><span className="flex items-center gap-3 text-sm font-medium text-red-700 dark:text-red-400"><TrendingDown /> Expenses</span><strong className="text-red-700 dark:text-red-400">{formatMoney(data.finance.totalExpense)}</strong></div>
+            <div className="flex items-center justify-between border-t pt-5"><span className="text-sm font-semibold text-slate-500">Net balance</span><strong className={`text-xl ${data.finance.netProfit >= 0 ? "text-emerald-700" : "text-red-600"}`}>{formatMoney(data.finance.netProfit)}</strong></div>
           </div>
         </Card>
+      </section>
 
-        <Card className="p-6 bg-purple-50 dark:bg-purple-900/10 border-purple-100 dark:border-purple-900/30">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-purple-500 text-white rounded-xl shadow-lg shadow-purple-500/30">
-              <FileBarChart className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">Pending Tasks</p>
-              <h3 className="text-2xl font-bold">{data.statusBreakdown["PENDING"] || 0}</h3>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <Card className="p-8 border-slate-200 dark:border-slate-800">
-          <h3 className="text-xl font-bold mb-8 flex items-center gap-2">
-            <PieChartIcon className="w-5 h-5 text-orange-500" /> Task Status Distribution
-          </h3>
-          <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={statusData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={100}
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  {statusData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="flex justify-center gap-6 mt-4">
-            {statusData.map((entry, index) => (
-              <div key={entry.name} className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
-                <span className="text-xs font-medium text-slate-500 uppercase">{entry.name}</span>
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card className="p-8 border-slate-200 dark:border-slate-800">
-          <h3 className="text-xl font-bold mb-8 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-blue-500" /> Project Performance (Progress %)
-          </h3>
-          <div className="h-[350px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.projectPerformance} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} strokeOpacity={0.1} />
-                <XAxis type="number" domain={[0, 100]} hide />
-                <YAxis dataKey="name" type="category" width={100} axisLine={false} tickLine={false} />
-                <Tooltip cursor={{ fill: "transparent" }} />
-                <Bar dataKey="progress" radius={[0, 4, 4, 0]} barSize={20}>
-                  {data.projectPerformance.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.progress > 70 ? "#10b981" : entry.progress > 30 ? "#3b82f6" : "#f59e0b"} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      </div>
-
-      {/* Performance Table */}
-      <Card className="p-0 border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-          <h3 className="text-xl font-bold">Deep Dive: Project Efficiency</h3>
+      <Card className="rounded-xl border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-4"><h2 className="font-bold text-slate-900 dark:text-white">Project completion</h2><p className="text-xs text-slate-500">Projects with task activity in {timeframeLabels[timeframe].toLowerCase()}</p></div>
+        <div className="h-72">
+          {data.projectPerformance.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={data.projectPerformance.slice(0, 10)}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} interval={0} tickFormatter={(value) => String(value).slice(0, 14)} /><YAxis domain={[0, 100]} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip /><Bar dataKey="progress" fill="#166534" radius={[5, 5, 0, 0]} maxBarSize={46} /></BarChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm text-slate-400">No project task activity for this period.</div>}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 text-sm">
-              <tr>
-                <th className="px-6 py-4">Project Name</th>
-                <th className="px-6 py-4">Completion</th>
-                <th className="px-6 py-4">Status</th>
-                <th className="px-6 py-4 text-right">Tasks</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {data.projectPerformance.map((project) => (
-                <tr key={project.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                  <td className="px-6 py-4 font-bold">{project.name}</td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-blue-500 rounded-full"
-                          style={{ width: `${project.progress}%` }}
-                        />
-                      </div>
-                      <span className="text-xs font-bold w-8">{project.progress}%</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      {project.progress === 100 ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      ) : project.progress === 0 ? (
-                        <Clock className="w-4 h-4 text-slate-400" />
-                      ) : (
-                        <TrendingUp className="w-4 h-4 text-blue-500" />
-                      )}
-                      <span className="text-sm">{project.progress === 100 ? "Completed" : project.progress > 0 ? "In Progress" : "Starting"}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-right text-sm font-medium">
-                    {project.completedTasks} / {project.totalTasks}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      </Card>
+
+      <Card className="gap-0 overflow-hidden rounded-xl border-slate-200/80 bg-white py-0 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div><h2 className="font-bold text-slate-900 dark:text-white">Project performance</h2><p className="text-xs text-slate-500">Completion details for every active project in the report.</p></div>
+          <div className="flex gap-2"><Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}><SelectTrigger className="w-20"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="5">5</SelectItem><SelectItem value="10">10</SelectItem><SelectItem value="25">25</SelectItem></SelectContent></Select><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search projects..." className="w-56 bg-slate-50 pl-9 dark:bg-slate-950" /></div></div>
         </div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white"><tr><th className="px-5 py-3.5">No.</th><th className="px-4 py-3.5">Project</th><th className="px-4 py-3.5">Task progress</th><th className="px-4 py-3.5">Performance</th><th className="px-5 py-3.5 text-right">Status</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{paginatedProjects.length ? paginatedProjects.map((project, index) => <tr key={project.id} className="hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5"><td className="px-5 py-4 text-xs text-slate-400">{(currentPage - 1) * pageSize + index + 1}</td><td className="px-4 py-4 font-semibold text-slate-900 dark:text-white">{project.name}</td><td className="px-4 py-4 text-xs text-slate-600 dark:text-slate-300">{project.completedTasks} of {project.totalTasks} completed</td><td className="px-4 py-4"><div className="flex items-center gap-3"><div className="h-2 w-full max-w-52 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-[#166534]" style={{ width: `${project.progress}%` }} /></div><strong className="w-10 text-xs">{project.progress}%</strong></div></td><td className="px-5 py-4 text-right"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${project.progress === 100 ? "bg-emerald-50 text-emerald-700" : project.progress > 0 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>{project.progress === 100 ? "COMPLETED" : project.progress > 0 ? "IN PROGRESS" : "PENDING"}</span></td></tr>) : <tr><td colSpan={5} className="py-14 text-center text-sm text-slate-400">No matching projects found.</td></tr>}</tbody></table></div>
+        <div className="flex items-center justify-between border-t px-5 py-3 text-xs text-slate-400"><span>{filteredProjects.length ? `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, filteredProjects.length)} of ${filteredProjects.length}` : "0 projects"}</span><div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" disabled={currentPage <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft /></Button><span className="rounded-md border px-3 py-1.5">{currentPage} of {totalPages}</span><Button variant="outline" size="icon-sm" disabled={currentPage >= totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight /></Button></div></div>
       </Card>
     </div>
   );

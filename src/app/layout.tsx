@@ -41,9 +41,11 @@ export default function RootLayout({
                     document.documentElement.classList.add('dark');
                   }
                   var color = localStorage.getItem('primaryColor');
-                  if (color) {
-                    document.documentElement.style.setProperty('--primary-theme-color', color);
+                  if (!color || color === '#f97316') {
+                    color = '#166534';
+                    localStorage.setItem('primaryColor', color);
                   }
+                  document.documentElement.style.setProperty('--primary-theme-color', color);
                 } catch(e) {}
               })()
             `,

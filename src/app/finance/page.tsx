@@ -1,426 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import {
-  Wallet,
-  TrendingUp,
-  TrendingDown,
-  Plus,
-  ArrowUpRight,
-  ArrowDownRight,
-  Filter,
-  Download,
-  Calendar,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { useDeferredValue, useMemo, useState } from "react";
+import useSWR from "swr";
+import { ArrowDownRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Download, FilterX, MoreHorizontal, Pencil, Plus, Search, Trash2, Wallet } from "lucide-react";
+import { toast } from "react-toastify";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-import { toast } from "react-toastify";
-import { useSession } from "next-auth/react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-interface FinanceRecord {
-  id: string;
-  amount: number;
-  type: string;
-  description: string;
-  date: string;
-  client?: { name: string };
-  project?: { id: string; name: string };
-}
-
-interface Project { id: string; name: string }
+const fetcher = (url: string) => fetch(url).then((response) => response.json());
+interface FinanceRecord { id: string; amount: number; type: "INCOME" | "EXPENSE"; description: string | null; date: string; client?: { id: string; name: string } | null; project?: { id: string; name: string } | null }
+interface Option { id: string; name: string }
+interface Pagination { page: number; pageSize: number; total: number; totalPages: number }
+const EMPTY_RECORDS: FinanceRecord[] = []; const EMPTY_OPTIONS: Option[] = [];
+async function responseError(response: Response, fallback: string) { try { const body = await response.json(); return body.error || fallback; } catch { return fallback; } }
 
 export default function FinancePage() {
-  const [data, setData] = useState<FinanceRecord[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [summary, setSummary] = useState({ income: 0, expense: 0 });
-  const [open, setOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [editingRecord, setEditingRecord] = useState<FinanceRecord | null>(null);
+  const [search, setSearch] = useState(""); const deferredSearch = useDeferredValue(search);
+  const [typeFilter, setTypeFilter] = useState("ALL"); const [projectFilter, setProjectFilter] = useState("ALL"); const [clientFilter, setClientFilter] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState(""); const [dateTo, setDateTo] = useState(""); const [pageSize, setPageSize] = useState(10); const [page, setPage] = useState(1);
+  const queryUrl = useMemo(() => { const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) }); if (deferredSearch.trim()) params.set("q", deferredSearch.trim()); if (typeFilter !== "ALL") params.set("type", typeFilter); if (projectFilter !== "ALL") params.set("projectId", projectFilter === "UNASSIGNED" ? "none" : projectFilter); if (clientFilter !== "ALL") params.set("clientId", clientFilter === "UNASSIGNED" ? "none" : clientFilter); if (dateFrom) params.set("dateFrom", dateFrom); if (dateTo) params.set("dateTo", dateTo); return `/api/finances?${params.toString()}`; }, [clientFilter, dateFrom, dateTo, deferredSearch, page, pageSize, projectFilter, typeFilter]);
+  const { data: response, mutate, isLoading } = useSWR(queryUrl, fetcher, { keepPreviousData: true, revalidateOnFocus: false });
+  const { data: projectsResponse } = useSWR("/api/projects", fetcher, { revalidateOnFocus: false }); const { data: clientsResponse } = useSWR("/api/clients", fetcher, { revalidateOnFocus: false });
+  const records = (response?.data as FinanceRecord[] | undefined) ?? EMPTY_RECORDS; const summary = response?.summary || { income: 0, expense: 0, net: 0 }; const pagination = (response?.pagination as Pagination | undefined) ?? { page, pageSize, total: 0, totalPages: 1 };
+  const projects = (projectsResponse?.data as Option[] | undefined) ?? EMPTY_OPTIONS; const clients = (clientsResponse?.data as Option[] | undefined) ?? EMPTY_OPTIONS;
+  const [dialogOpen, setDialogOpen] = useState(false); const [editingRecord, setEditingRecord] = useState<FinanceRecord | null>(null); const [recordType, setRecordType] = useState<"INCOME" | "EXPENSE">("INCOME"); const [projectId, setProjectId] = useState("none"); const [clientId, setClientId] = useState("none"); const [saving, setSaving] = useState(false);
+  const hasFilters = Boolean(search || dateFrom || dateTo) || typeFilter !== "ALL" || projectFilter !== "ALL" || clientFilter !== "ALL";
+  const clearFilters = () => { setSearch(""); setTypeFilter("ALL"); setProjectFilter("ALL"); setClientFilter("ALL"); setDateFrom(""); setDateTo(""); setPage(1); };
+  const openCreate = () => { setEditingRecord(null); setRecordType("INCOME"); setProjectId("none"); setClientId("none"); setDialogOpen(true); };
+  const openEdit = (record: FinanceRecord) => { setEditingRecord(record); setRecordType(record.type); setProjectId(record.project?.id || "none"); setClientId(record.client?.id || "none"); setDialogOpen(true); };
 
-  const { data: session } = useSession();
-  const role = (session?.user as any)?.role;
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => { event.preventDefault(); setSaving(true); const form = new FormData(event.currentTarget); const body = { amount: form.get("amount"), description: form.get("description"), date: form.get("date"), type: recordType, projectId, clientId }; try { const result = await fetch(editingRecord ? `/api/finances/${editingRecord.id}` : "/api/finances", { method: editingRecord ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!result.ok) { toast.error(await responseError(result, "Could not save record")); return; } toast.success(editingRecord ? "Finance record updated" : "Finance record created"); setDialogOpen(false); setEditingRecord(null); if (!editingRecord && page !== 1) setPage(1); else await mutate(); } catch { toast.error("Network error"); } finally { setSaving(false); } };
+  const handleDelete = async (record: FinanceRecord) => { if (!confirm(`Delete ${record.description || "this finance record"}?`)) return; try { const result = await fetch(`/api/finances/${record.id}`, { method: "DELETE" }); if (!result.ok) { toast.error(await responseError(result, "Could not delete record")); return; } toast.success("Record deleted"); if (records.length === 1 && page > 1) setPage((value) => value - 1); else await mutate(); } catch { toast.error("Network error"); } };
+  const exportCsv = () => { const rows = [["Date", "Description", "Type", "Project", "Client", "Amount"], ...records.map((record) => [new Date(record.date).toLocaleDateString(), record.description || "", record.type, record.project?.name || "", record.client?.name || "", record.amount])]; const blob = new Blob([rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\n")], { type: "text/csv" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = "finance-current-page.csv"; link.click(); URL.revokeObjectURL(link.href); };
 
-  const [type, setType] = useState("INCOME");
-  const [projectId, setProjectId] = useState("");
-
-  const fetchFinances = async () => {
-    try {
-      const res = await fetch("/api/finances");
-      const json = await res.json();
-      if (res.ok) {
-        setData(json.data);
-        const income = json.data
-          .filter((f: any) => f.type === "INCOME")
-          .reduce((s: number, f: any) => s + f.amount, 0);
-        const expense = json.data
-          .filter((f: any) => f.type === "EXPENSE")
-          .reduce((s: number, f: any) => s + f.amount, 0);
-        setSummary({ income, expense });
-      } else {
-        toast.error(json.error || "Failed to fetch finances");
-      }
-    } catch (error) {
-      console.error(error);
-      toast.error("Failed to connect to the server");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchDependencies = async () => {
-    try {
-      const res = await fetch("/api/projects");
-      const json = await res.json();
-      if (res.ok) setProjects(json.data);
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  useEffect(() => {
-    fetchFinances();
-    fetchDependencies();
-  }, []);
-
-  const handleAddRecord = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCreating(true);
-    const formData = new FormData(e.currentTarget);
-    const body = {
-      amount: formData.get("amount"),
-      description: formData.get("description"),
-      date: formData.get("date"),
-      type,
-      projectId: projectId === "none" ? null : projectId,
-    };
-
-    try {
-      const res = await fetch("/api/finances", {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      });
-      const json = await res.json();
-      if (res.ok) {
-        toast.success("Financial record saved!");
-        setOpen(false);
-        fetchFinances();
-        setProjectId("");
-      } else {
-        toast.error(json.error || "Failed. Access restricted to ADMIN users.");
-      }
-    } catch (error) {
-      console.error(error);
-      toast.error("An error occurred");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleDeleteRecord = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this record?")) return;
-    try {
-      const res = await fetch(`/api/finances/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        toast.success("Record deleted");
-        fetchFinances();
-      } else {
-        toast.error("Failed to delete record");
-      }
-    } catch (error) {
-      toast.error("Network error");
-    }
-  };
-
-  const handleEditRecord = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!editingRecord) return;
-    setCreating(true);
-    const formData = new FormData(e.currentTarget);
-    const body = {
-      amount: formData.get("amount"),
-      description: formData.get("description"),
-      date: formData.get("date"),
-      type,
-      projectId: projectId === "none" ? null : projectId,
-    };
-
-    try {
-      const res = await fetch(`/api/finances/${editingRecord.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-        headers: { "Content-Type": "application/json" },
-      });
-      if (res.ok) {
-        toast.success("Record updated!");
-        setEditOpen(false);
-        setEditingRecord(null);
-        fetchFinances();
-      } else {
-        const json = await res.json();
-        toast.error(json.error || "Failed to update record");
-      }
-    } catch (error) {
-      toast.error("Network error");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  return (
-    <div className="p-8 max-w-[1600px] mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-4xl font-bold text-slate-900 dark:text-white mb-2">Finance Management</h1>
-          <p className="text-slate-500">Track your business income and expenses</p>
-        </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-orange-500 hover:bg-orange-600 text-white gap-2 h-12 px-6 rounded-xl">
-              <Plus className="w-4 h-4" /> Add Record
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Add New Financial Record</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleAddRecord} className="space-y-4 pt-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Amount (USD)</label>
-                <Input name="amount" type="number" step="0.01" placeholder="0.00" required />
-              </div>
-              
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Transaction Type</label>
-                <Select value={type} onValueChange={setType}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="INCOME">Income / Revenue</SelectItem>
-                    <SelectItem value="EXPENSE">Expense / Cost</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Link to Project</label>
-                <Select value={projectId} onValueChange={setProjectId}>
-                  <SelectTrigger><SelectValue placeholder="Select Project (Optional)" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No Project Association</SelectItem>
-                    {projects.map(p => (
-                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Description</label>
-                <Input name="description" placeholder="What is this for?" />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Date</label>
-                <Input name="date" type="date" />
-              </div>
-
-               <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600 h-10">
-                {creating ? "Saving..." : "Save Financial Record"}
-              </Button>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="p-6 bg-emerald-50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/50 rounded-3xl">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-emerald-500 rounded-2xl text-white">
-              <ArrowUpRight className="w-6 h-6" />
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 mb-1">Total Income</p>
-          <h2 className="text-3xl font-bold text-emerald-600">${summary.income.toLocaleString()}</h2>
-        </Card>
-
-        <Card className="p-6 bg-rose-50 dark:bg-rose-950/20 border-rose-100 dark:border-rose-900/50 rounded-3xl">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-rose-500 rounded-2xl text-white">
-              <ArrowDownRight className="w-6 h-6" />
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 mb-1">Total Expenses</p>
-          <h2 className="text-3xl font-bold text-rose-600">${summary.expense.toLocaleString()}</h2>
-        </Card>
-
-        <Card className="p-6 bg-blue-50 dark:bg-blue-950/20 border-blue-100 dark:border-blue-900/50 shadow-xl shadow-blue-500/5 rounded-3xl">
-          <div className="flex justify-between items-start mb-4">
-            <div className="p-3 bg-blue-500 rounded-2xl text-white">
-              <Wallet className="w-6 h-6" />
-            </div>
-          </div>
-          <p className="text-sm text-slate-500 mb-1">Net Balance</p>
-          <h2 className="text-3xl font-bold text-blue-600">${(summary.income - summary.expense).toLocaleString()}</h2>
-        </Card>
-      </div>
-
-      {/* History Table */}
-      <Card className="p-0 overflow-hidden border-none shadow-sm rounded-3xl bg-white dark:bg-slate-900">
-        <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-          <h3 className="text-lg font-bold">Transaction History</h3>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" className="gap-2 rounded-xl">
-              <Filter className="w-4 h-4" /> Filter
-            </Button>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 text-sm">
-              <tr>
-                <th className="px-6 py-4 font-medium uppercase tracking-widest text-[10px]">Date</th>
-                <th className="px-6 py-4 font-medium uppercase tracking-widest text-[10px]">Description</th>
-                <th className="px-6 py-4 font-medium uppercase tracking-widest text-[10px]">Type</th>
-                <th className="px-6 py-4 font-medium text-right uppercase tracking-widest text-[10px]">Amount</th>
-                {role === "ADMIN" && (
-                  <th className="px-6 py-4 font-medium text-right uppercase tracking-widest text-[10px]">Actions</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-slate-400">Loading transactions...</td>
-                </tr>
-              ) : data.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-10 text-center text-slate-400">No transactions found.</td>
-                </tr>
-              ) : (
-                data.map((record) => (
-                  <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors group">
-                    <td className="px-6 py-4 text-sm whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-slate-400" />
-                        {new Date(record.date).toLocaleDateString()}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="font-bold text-slate-900 dark:text-white">{record.description || "Uncategorized"}</p>
-                      {record.project?.name && (
-                        <p className="text-[10px] font-bold text-orange-500 uppercase">PROJECT: {record.project.name}</p>
-                      )}
-                    </td>
-                    <td className="px-6 py-4">
-                      <Badge variant={record.type === "INCOME" ? "success" : "destructive"} className="rounded-xl px-3">
-                        {record.type}
-                      </Badge>
-                    </td>
-                    <td className={`px-6 py-4 text-right font-bold text-lg ${record.type === "INCOME" ? "text-emerald-600" : "text-rose-600"}`}>
-                      {record.type === "INCOME" ? "" : "-"}${record.amount.toLocaleString()}
-                    </td>
-                    {role === "ADMIN" && (
-                        <td className="px-6 py-4 text-right">
-                            <div className="flex justify-end gap-2 transition-opacity">
-                                <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-500 hover:text-blue-600 hover:bg-blue-50" onClick={() => {
-                                    setEditingRecord(record);
-                                    setType(record.type);
-                                    setProjectId(record.project?.id || "none");
-                                    setEditOpen(true);
-                                }}>
-                                    <Pencil className="w-4 h-4" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-500 hover:text-rose-600 hover:bg-rose-50" onClick={() => handleDeleteRecord(record.id)}>
-                                    <Trash2 className="w-4 h-4" />
-                                </Button>
-                            </div>
-                        </td>
-                    )}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {/* Edit Dialog */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Financial Record</DialogTitle>
-            </DialogHeader>
-            {editingRecord && (
-                <form onSubmit={handleEditRecord} className="space-y-4 pt-4">
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Amount (USD)</label>
-                        <Input name="amount" type="number" step="0.01" defaultValue={editingRecord.amount} required />
-                    </div>
-                    
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Transaction Type</label>
-                        <Select value={type} onValueChange={setType}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="INCOME">Income / Revenue</SelectItem>
-                                <SelectItem value="EXPENSE">Expense / Cost</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Link to Project</label>
-                        <Select value={projectId} onValueChange={setProjectId}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">No Project Association</SelectItem>
-                                {projects.map(p => (
-                                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Description</label>
-                        <Input name="description" defaultValue={editingRecord.description} />
-                    </div>
-
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium">Date</label>
-                        <Input name="date" type="date" defaultValue={new Date(editingRecord.date).toISOString().split('T')[0]} />
-                    </div>
-
-                    <Button type="submit" disabled={creating} className="w-full bg-orange-500 hover:bg-orange-600 h-10">
-                        {creating ? "Updating..." : "Update Financial Record"}
-                    </Button>
-                </form>
-            )}
-          </DialogContent>
-      </Dialog>
-    </div>
-  );
+  return <div className="space-y-6 pb-8">
+    <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">Finance Management</h1><p className="mt-1 text-sm text-slate-500">Track income, expenses and net balance accurately.</p></div><div className="flex gap-2"><Button variant="outline" onClick={exportCsv} disabled={!records.length}><Download /> Export page</Button><Button className="bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreate}><Plus /> Add record</Button></div></header>
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[{ label: "Filtered income", value: summary.income, icon: ArrowUpRight, color: "text-emerald-700" }, { label: "Filtered expenses", value: summary.expense, icon: ArrowDownRight, color: "text-red-600" }, { label: "Net balance", value: summary.net, icon: Wallet, color: summary.net >= 0 ? "text-emerald-700" : "text-red-600" }, { label: "Transactions", value: pagination.total, icon: CalendarDays, color: "text-slate-800" }].map((item) => <Card key={item.label} className="rounded-xl border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"><div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10"><item.icon /></div><div><p className="text-xs text-slate-500">{item.label}</p><strong className={`text-2xl ${item.color}`}>{item.label === "Transactions" ? item.value : `$${Number(item.value).toLocaleString()}`}</strong></div></div></Card>)}</section>
+    <Card className="gap-0 overflow-hidden rounded-xl border-slate-200/80 bg-white py-0 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="space-y-3 border-b p-4"><div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[80px_150px_1fr_180px_180px] items-center"><Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="5">5</SelectItem><SelectItem value="10">10</SelectItem><SelectItem value="25">25</SelectItem></SelectContent></Select><Select value={typeFilter} onValueChange={(value) => { setTypeFilter(value); setPage(1); }}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All types</SelectItem><SelectItem value="INCOME">Income</SelectItem><SelectItem value="EXPENSE">Expense</SelectItem></SelectContent></Select><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search transactions..." className="h-9 bg-slate-50 pl-9 dark:bg-slate-950" /></div><Select value={projectFilter} onValueChange={(value) => { setProjectFilter(value); setPage(1); }}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All projects</SelectItem><SelectItem value="UNASSIGNED">No project</SelectItem>{projects.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select><Select value={clientFilter} onValueChange={(value) => { setClientFilter(value); setPage(1); }}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All clients</SelectItem><SelectItem value="UNASSIGNED">No client</SelectItem>{clients.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></div><div className="flex flex-wrap items-center gap-2"><Input type="date" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} className="h-8 w-40 text-xs" /><span className="text-xs text-slate-400">to</span><Input type="date" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} className="h-8 w-40 text-xs" /><Button variant="ghost" size="sm" disabled={!hasFilters} onClick={clearFilters}><FilterX /> Clear filters</Button></div></div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left"><thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white"><tr><th className="px-5 py-3.5">No.</th><th className="px-4 py-3.5">Date</th><th className="px-4 py-3.5">Description</th><th className="px-4 py-3.5">Project / Client</th><th className="px-4 py-3.5">Type</th><th className="px-4 py-3.5 text-right">Amount</th><th className="px-5 py-3.5 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100 dark:divide-slate-800">{isLoading ? Array.from({ length: pageSize }).map((_, index) => <tr key={index}><td colSpan={7} className="p-3"><div className="h-10 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></td></tr>) : records.length === 0 ? <tr><td colSpan={7} className="py-16 text-center text-sm text-slate-400">No transactions found.</td></tr> : records.map((record, index) => <tr key={record.id} className="hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5"><td className="px-5 py-3.5 text-xs text-slate-400">{(pagination.page - 1) * pagination.pageSize + index + 1}</td><td className="px-4 py-3.5 text-xs text-slate-600">{new Date(record.date).toLocaleDateString()}</td><td className="max-w-64 px-4 py-3.5"><p className="truncate font-semibold text-slate-900 dark:text-white">{record.description || "Uncategorized transaction"}</p><p className="text-[9px] text-slate-400">FIN-{record.id.replaceAll("-", "").slice(0, 6).toUpperCase()}</p></td><td className="px-4 py-3.5"><p className="text-xs text-slate-700 dark:text-slate-300">{record.project?.name || "No project"}</p><p className="text-[10px] text-slate-400">{record.client?.name || "No client"}</p></td><td className="px-4 py-3.5"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${record.type === "INCOME" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{record.type}</span></td><td className={`px-4 py-3.5 text-right font-bold ${record.type === "INCOME" ? "text-emerald-700" : "text-red-600"}`}>{record.type === "EXPENSE" ? "-" : "+"}${record.amount.toLocaleString()}</td><td className="px-5 py-3.5 text-right"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm"><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => openEdit(record)}><Pencil /> Edit record</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={() => handleDelete(record)}><Trash2 /> Delete record</DropdownMenuItem></DropdownMenuContent></DropdownMenu></td></tr>)}</tbody></table></div>
+      <div className="flex items-center justify-between border-t px-5 py-3 text-xs text-slate-400"><span>{pagination.total ? `${(pagination.page - 1) * pagination.pageSize + 1}-${Math.min(pagination.page * pagination.pageSize, pagination.total)} of ${pagination.total}` : "0 transactions"}</span><div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" disabled={pagination.page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft /></Button><span className="rounded-md border px-3 py-1.5">{pagination.page} of {pagination.totalPages}</span><Button variant="outline" size="icon-sm" disabled={pagination.page >= pagination.totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight /></Button></div></div>
+    </Card>
+    <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditingRecord(null); }}><DialogContent><DialogHeader><DialogTitle>{editingRecord ? "Edit finance record" : "Add finance record"}</DialogTitle><DialogDescription>Record an accurate income or expense transaction.</DialogDescription></DialogHeader><form onSubmit={handleSubmit} className="grid gap-4 pt-2 sm:grid-cols-2"><label className="space-y-1.5 text-xs font-semibold">Amount<Input name="amount" type="number" min="0.01" step="0.01" defaultValue={editingRecord?.amount} required /></label><label className="space-y-1.5 text-xs font-semibold">Type<Select value={recordType} onValueChange={(value) => setRecordType(value as "INCOME" | "EXPENSE")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="INCOME">Income</SelectItem><SelectItem value="EXPENSE">Expense</SelectItem></SelectContent></Select></label><label className="space-y-1.5 text-xs font-semibold">Project<Select value={projectId} onValueChange={setProjectId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No project</SelectItem>{projects.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></label><label className="space-y-1.5 text-xs font-semibold">Client<Select value={clientId} onValueChange={setClientId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No client</SelectItem>{clients.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></label><label className="space-y-1.5 text-xs font-semibold sm:col-span-2">Description<Input name="description" defaultValue={editingRecord?.description || ""} /></label><label className="space-y-1.5 text-xs font-semibold sm:col-span-2">Date<Input name="date" type="date" defaultValue={editingRecord ? new Date(editingRecord.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0]} required /></label><Button disabled={saving} className="bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : editingRecord ? "Save changes" : "Create record"}</Button></form></DialogContent></Dialog>
+  </div>;
 }

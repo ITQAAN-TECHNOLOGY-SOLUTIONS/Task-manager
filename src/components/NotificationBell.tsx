@@ -41,19 +41,20 @@ export function NotificationBell() {
         const json = await res.json();
         setNotifications(json.data || []);
       }
-    } catch (e: any) {
-      if (e.name !== "AbortError") {
-        // silently fail
+    } catch (error: unknown) {
+      if (error instanceof Error && error.name !== "AbortError") {
+        console.error("Failed to load notifications", error);
       }
     }
   }, [session?.user]);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchNotifications(controller.signal);
+    const initialFetch = window.setTimeout(() => fetchNotifications(controller.signal), 0);
     
     const interval = setInterval(() => fetchNotifications(controller.signal), 30000);
     return () => {
+      window.clearTimeout(initialFetch);
       controller.abort();
       clearInterval(interval);
     };
@@ -143,7 +144,7 @@ export function NotificationBell() {
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-orange-500" />
+                <Bell className="w-4 h-4 text-emerald-700" />
                 <span className="font-bold text-slate-900 dark:text-white text-sm">
                   Notifications
                 </span>
@@ -168,7 +169,7 @@ export function NotificationBell() {
                   <button
                     onClick={markAllRead}
                     disabled={loading}
-                    className="text-[11px] text-orange-500 hover:text-orange-600 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+                    className="text-[11px] text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     Mark all read
@@ -199,7 +200,7 @@ export function NotificationBell() {
                     key={notif.id}
                     layout
                     className={`flex items-start gap-3 px-4 py-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors group ${
-                      !notif.read ? "bg-orange-50/60 dark:bg-orange-500/5" : ""
+                      !notif.read ? "bg-emerald-50/60 dark:bg-emerald-500/5" : ""
                     }`}
                     onClick={() => {
                       if (!notif.read) markOneRead(notif.id);
@@ -209,12 +210,12 @@ export function NotificationBell() {
                     <div className={`flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center mt-0.5 ${
                       notif.title.toLowerCase().includes("comment")
                         ? "bg-blue-100 dark:bg-blue-500/20"
-                        : "bg-orange-100 dark:bg-orange-500/20"
+                        : "bg-emerald-100 dark:bg-emerald-500/20"
                     }`}>
                       {notif.title.toLowerCase().includes("comment") ? (
                         <MessageSquare className="w-4 h-4 text-blue-500" />
                       ) : (
-                        <ClipboardList className="w-4 h-4 text-orange-500" />
+                        <ClipboardList className="w-4 h-4 text-emerald-700" />
                       )}
                     </div>
 
@@ -238,7 +239,7 @@ export function NotificationBell() {
                     {/* Unread dot / check */}
                     <div className="flex-shrink-0 flex items-center">
                       {!notif.read ? (
-                        <span className="w-2 h-2 bg-orange-500 rounded-full mt-1 flex-shrink-0 shadow-sm shadow-orange-500/50" />
+                        <span className="w-2 h-2 bg-emerald-600 rounded-full mt-1 flex-shrink-0 shadow-sm shadow-emerald-500/50" />
                       ) : (
                         <Check className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity" />
                       )}
