@@ -2,6 +2,7 @@ import { Priority, Status } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isEnumValue, jsonError, jsonOk, requireAuth } from "@/lib/api";
 import { sendMail } from "@/lib/mail";
+import { logTaskActivity, STATUS_LABELS, statusTimestamps } from "@/lib/activity";
 
 function parseDate(value: unknown) {
   if (!value) return null;
@@ -126,6 +127,7 @@ export async function POST(request: Request) {
     const priority = body?.priority ?? Priority.MEDIUM;
     const status = body?.status ?? Status.PENDING;
     const dueDate = body?.dueDate ? parseDate(body.dueDate) : null;
+    const startDate = body?.startDate ? parseDate(body.startDate) : null;
 
     if (!title) {
       return jsonError("title is required", 400);
@@ -141,6 +143,14 @@ export async function POST(request: Request) {
 
     if (body?.dueDate && !dueDate) {
       return jsonError("Invalid dueDate", 400);
+    }
+
+    if (body?.startDate && !startDate) {
+      return jsonError("Invalid startDate", 400);
+    }
+
+    if (startDate && dueDate && startDate > dueDate) {
+      return jsonError("Start date cannot be after the deadline", 400);
     }
 
     if (projectId) {
@@ -173,7 +183,9 @@ export async function POST(request: Request) {
         assigneeId: assigneeId ?? null,
         priority,
         status,
+        startDate,
         dueDate,
+        ...statusTimestamps(null, status),
       },
       include: {
         project: {
@@ -193,6 +205,22 @@ export async function POST(request: Request) {
         },
       },
     });
+
+    await logTaskActivity({
+      taskId: task.id,
+      userId: auth.user.id,
+      action: "CREATED",
+      message: `created the task with status ${STATUS_LABELS[task.status] ?? task.status}${task.project ? ` in project "${task.project.name}"` : ""}`,
+    });
+
+    if (task.assignee) {
+      await logTaskActivity({
+        taskId: task.id,
+        userId: auth.user.id,
+        action: "ASSIGNED",
+        message: `assigned the task to ${task.assignee.name}`,
+      });
+    }
 
     if (task.assigneeId) {
         await db.notification.create({

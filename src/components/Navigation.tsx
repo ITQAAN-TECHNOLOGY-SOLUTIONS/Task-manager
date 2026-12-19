@@ -122,7 +122,7 @@ export default function Navigation({ children }: { children: React.ReactNode }) 
               <DropdownMenuTrigger asChild>
                 <button className="flex cursor-pointer items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-slate-100 focus:outline-none dark:hover:bg-slate-800">
                   <Avatar className="h-9 w-9">
-                    <AvatarFallback className="bg-[#123c2d] text-xs font-bold text-white">
+                    <AvatarFallback className="bg-brand-deep text-xs font-bold text-white">
                       {userName.slice(0, 2).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>

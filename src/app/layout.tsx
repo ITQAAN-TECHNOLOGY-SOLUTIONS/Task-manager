@@ -34,16 +34,15 @@ export default function RootLayout({
               (function() {
                 try {
                   var theme = localStorage.getItem('theme');
-                  if (!theme) {
-                    theme = 'light';
+                  if (theme !== 'dark' && theme !== 'light') {
+                    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
                   }
                   if (theme === 'dark') {
                     document.documentElement.classList.add('dark');
                   }
                   var color = localStorage.getItem('primaryColor');
-                  if (!color || color === '#f97316') {
+                  if (!color || !/^#[0-9a-f]{6}$/i.test(color)) {
                     color = '#166534';
-                    localStorage.setItem('primaryColor', color);
                   }
                   document.documentElement.style.setProperty('--primary-theme-color', color);
                 } catch(e) {}

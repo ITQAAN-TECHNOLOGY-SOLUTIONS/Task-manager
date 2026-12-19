@@ -1,8 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Mail, Lock, CheckCircle2, ArrowRight } from "lucide-react";
+import { Mail, Lock, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
@@ -62,9 +63,10 @@ export default function LoginPage() {
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
               transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
-              className="w-16 h-16 bg-linear-to-br from-lime-400 to-emerald-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-lime-500/30"
+              className="mx-auto mb-6 w-fit overflow-hidden rounded-2xl shadow-lg shadow-black/10"
             >
-              <CheckCircle2 className="w-9 h-9 text-white" />
+              <Image src="/logo-light.png" alt="ITQAAN Technology Solutions" width={240} height={80} priority className="h-20 w-auto dark:hidden" />
+              <Image src="/logo-dark.png" alt="ITQAAN Technology Solutions" width={240} height={80} priority className="hidden h-20 w-auto dark:block" />
             </motion.div>
             <h1 className="text-3xl font-bold bg-linear-to-r from-slate-900 to-slate-700 dark:from-white dark:to-slate-300 bg-clip-text text-transparent mb-2">
               Welcome Back
@@ -121,7 +123,7 @@ export default function LoginPage() {
 
             <Button
               type="submit"
-              className="w-full h-12 text-base font-semibold bg-linear-to-r from-lime-500 to-emerald-600 hover:from-lime-400 hover:to-emerald-500 text-white shadow-lg shadow-emerald-500/30 hover:shadow-emerald-500/50 transition-all"
+              className="w-full h-12 text-base font-semibold bg-brand hover:bg-brand-hover text-white shadow-lg shadow-black/10 transition-all"
               disabled={isLoading}
             >
               {isLoading ? (

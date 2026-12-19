@@ -54,6 +54,12 @@ export async function GET(request: Request) {
             },
           },
         },
+        members: {
+          include: {
+            user: { select: { id: true, name: true, email: true, role: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
         _count: {
           select: {
             tasks: true,

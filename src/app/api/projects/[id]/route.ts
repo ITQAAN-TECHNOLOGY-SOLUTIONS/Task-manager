@@ -15,6 +15,12 @@ export async function GET(_request: Request, context: RouteContext) {
       where: { id },
       include: {
         client: true,
+        members: {
+          include: {
+            user: { select: { id: true, name: true, email: true, role: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
         tasks: {
           include: {
             assignee: {

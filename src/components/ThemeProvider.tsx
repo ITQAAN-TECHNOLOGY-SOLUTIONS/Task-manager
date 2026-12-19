@@ -23,7 +23,8 @@ function getInitialTheme(): Theme {
   if (typeof window === "undefined") return "light";
   const saved = localStorage.getItem("theme") as Theme | null;
   if (saved === "dark" || saved === "light") return saved;
-  return "light";
+  // Nothing chosen yet: follow the computer's own light/dark setting
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 function getInitialLanguage(): Language {
@@ -31,10 +32,13 @@ function getInitialLanguage(): Language {
   return (localStorage.getItem("language") as Language | null) || "en";
 }
 
+const DEFAULT_COLOR = "#166534";
+const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+
 function getInitialColor(): string {
-  if (typeof window === "undefined") return "#166534";
+  if (typeof window === "undefined") return DEFAULT_COLOR;
   const savedColor = localStorage.getItem("primaryColor");
-  return !savedColor || savedColor === "#f97316" ? "#166534" : savedColor;
+  return savedColor && isHexColor(savedColor) ? savedColor : DEFAULT_COLOR;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -48,7 +52,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.style.setProperty("--primary-theme-color", primaryColor);
+    // Only apply complete colors, so typing "#12" in the text box doesn't break the page
+    if (isHexColor(primaryColor)) {
+      document.documentElement.style.setProperty("--primary-theme-color", primaryColor);
+    }
   }, [primaryColor]);
 
   const toggleTheme = () => {
@@ -64,7 +71,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setPrimaryColor = (color: string) => {
     setPrimaryColorState(color);
-    localStorage.setItem("primaryColor", color);
+    if (isHexColor(color)) localStorage.setItem("primaryColor", color);
   };
 
   const t = (key: TranslationKey): string => {

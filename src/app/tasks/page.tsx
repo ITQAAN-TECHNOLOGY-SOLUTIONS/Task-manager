@@ -37,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { dateTimeInputToIso, deadlineState, formatDateTime, toDateTimeInput } from "@/lib/dates";
 
 const fetcher = (url: string) => fetch(url).then((response) => response.json());
 
@@ -49,7 +50,10 @@ interface Task {
   description: string | null;
   status: TaskStatus;
   priority: TaskPriority;
+  startDate?: string | null;
   dueDate?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
   createdAt: string;
   assignee?: { id: string; name: string; email: string } | null;
   project?: { id: string; name: string; status: string } | null;
@@ -96,6 +100,14 @@ const priorityStyles: Record<TaskPriority, string> = {
   HIGH: "text-orange-700 bg-orange-50 dark:bg-orange-500/10 dark:text-orange-300",
   CRITICAL: "text-red-700 bg-red-50 dark:bg-red-500/10 dark:text-red-300",
 };
+
+const deadlineLabels = {
+  completed_on_time: "Completed",
+  completed_late: "Completed late",
+  overdue: "Overdue",
+  due: "In schedule",
+  none: "No deadline",
+} as const;
 
 function taskCode(id: string) {
   return `TSK-${id.replaceAll("-", "").slice(0, 6).toUpperCase()}`;
@@ -199,7 +211,8 @@ export default function TasksPage() {
     const body = {
       title: formData.get("title"),
       description: formData.get("description"),
-      dueDate: formData.get("dueDate"),
+      startDate: dateTimeInputToIso(formData.get("startDate")),
+      dueDate: dateTimeInputToIso(formData.get("dueDate")),
       projectId: selectedProjectId === "none" ? null : selectedProjectId,
       assigneeId: selectedAssigneeId === "none" ? null : selectedAssigneeId,
       priority: selectedPriority,
@@ -294,7 +307,7 @@ export default function TasksPage() {
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search tasks..." className="h-9 bg-slate-50 pl-9 dark:bg-slate-950" />
               </div>
-              {canManage && <Button className="h-9 bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreateTask}><Plus className="h-4 w-4" /> Create task</Button>}
+              {canManage && <Button className="h-9 bg-brand text-white hover:bg-brand-hover" onClick={openCreateTask}><Plus className="h-4 w-4" /> Create task</Button>}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -312,14 +325,14 @@ export default function TasksPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1120px] text-left">
-            <thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white">
+            <thead className="bg-brand-deep text-[10px] font-bold uppercase tracking-wider text-white">
               <tr>
                 <th className="px-4 py-3.5">No.</th>
                 <th className="px-4 py-3.5">Task</th>
                 <th className="px-4 py-3.5">Assigned to</th>
                 <th className="px-4 py-3.5">Project</th>
                 <th className="px-4 py-3.5">Progress</th>
-                <th className="px-4 py-3.5">Deadline</th>
+                <th className="px-4 py-3.5">Schedule</th>
                 <th className="px-4 py-3.5">Status</th>
                 <th className="px-4 py-3.5 text-right">Actions</th>
               </tr>
@@ -331,7 +344,8 @@ export default function TasksPage() {
                 <tr><td colSpan={8} className="px-6 py-16 text-center"><p className="font-semibold text-slate-600 dark:text-slate-300">No tasks found</p><p className="mt-1 text-xs text-slate-400">Change the filters or create a new task.</p></td></tr>
               ) : tasks.map((task, index) => {
                 const progress = taskProgress(task.status);
-                const overdue = Boolean(task.dueDate && new Date(task.dueDate) < new Date() && task.status !== "COMPLETED");
+                const deadline = deadlineState(task);
+                const late = deadline === "overdue" || deadline === "completed_late";
                 return (
                   <tr key={task.id} className="text-sm transition-colors hover:bg-emerald-50/30 dark:hover:bg-emerald-500/5">
                     <td className="px-4 py-3.5"><p className="text-xs text-slate-400">{(pagination.page - 1) * pagination.pageSize + index + 1}</p><p className="mt-0.5 text-[9px] font-bold text-emerald-800 dark:text-emerald-400">{taskCode(task.id)}</p></td>
@@ -340,8 +354,18 @@ export default function TasksPage() {
                       {task.assignee ? <div className="flex items-center gap-2"><Avatar className="h-8 w-8"><AvatarFallback className="bg-emerald-100 text-[10px] font-bold text-emerald-800">{initials(task.assignee.name)}</AvatarFallback></Avatar><div><p className="max-w-40 truncate text-xs font-semibold text-slate-800 dark:text-slate-200">{task.assignee.name}</p><p className="max-w-40 truncate text-[10px] text-slate-400">{task.assignee.email}</p></div></div> : <span className="text-xs text-slate-400">Unassigned</span>}
                     </td>
                     <td className="px-4 py-3.5"><p className="max-w-44 truncate text-xs font-semibold text-slate-700 dark:text-slate-300">{task.project?.name || "No project"}</p></td>
-                    <td className="px-4 py-3.5"><div className="flex items-center gap-2"><span className="w-8 text-xs font-semibold text-slate-600 dark:text-slate-300">{progress}%</span><div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-[#166534]" style={{ width: `${progress}%` }} /></div></div></td>
-                    <td className="px-4 py-3.5"><div className="flex items-start gap-2"><CalendarDays className={`mt-0.5 h-4 w-4 ${overdue ? "text-red-500" : "text-emerald-800"}`} /><div><p className={`text-xs font-semibold ${overdue ? "text-red-600" : "text-slate-700 dark:text-slate-300"}`}>{task.status === "COMPLETED" ? "Completed" : overdue ? "Overdue" : task.dueDate ? "Due" : "No deadline"}</p>{task.dueDate && <p className="mt-0.5 text-[10px] text-slate-400">{new Date(task.dueDate).toLocaleDateString()}</p>}</div></div></td>
+                    <td className="px-4 py-3.5"><div className="flex items-center gap-2"><span className="w-8 text-xs font-semibold text-slate-600 dark:text-slate-300">{progress}%</span><div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-brand" style={{ width: `${progress}%` }} /></div></div></td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-start gap-2">
+                        <CalendarDays className={`mt-0.5 h-4 w-4 shrink-0 ${late ? "text-red-500" : "text-emerald-800"}`} />
+                        <div className="space-y-0.5 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                          <p className={`text-xs font-semibold ${late ? "text-red-600" : "text-slate-700 dark:text-slate-300"}`}>{deadlineLabels[deadline]}</p>
+                          <p><span className="font-semibold text-slate-600 dark:text-slate-300">Start:</span> {formatDateTime(task.startDate, "Not set")}</p>
+                          <p><span className="font-semibold text-slate-600 dark:text-slate-300">Due:</span> {formatDateTime(task.dueDate, "Not set")}</p>
+                          {task.completedAt && <p className="text-emerald-700 dark:text-emerald-400"><span className="font-semibold">Done:</span> {formatDateTime(task.completedAt)}</p>}
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-4 py-3.5">
                       {role === "TEAM_MEMBER" ? (
                         <Select value={task.status} onValueChange={(value) => handleStatusUpdate(task, value as TaskStatus)}><SelectTrigger className="h-8 w-36 text-[10px] font-bold"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PENDING">Pending</SelectItem><SelectItem value="IN_PROGRESS">In progress</SelectItem><SelectItem value="COMPLETED">Complete</SelectItem></SelectContent></Select>
@@ -400,9 +424,16 @@ function TaskForm({ task, projects, staff, projectId, setProjectId, assigneeId, 
       <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Assigned user<Select value={assigneeId} onValueChange={setAssigneeId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{staff.map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></label>
       <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Priority<Select value={priority} onValueChange={(value) => setPriority(value as TaskPriority)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="LOW">Low</SelectItem><SelectItem value="MEDIUM">Medium</SelectItem><SelectItem value="HIGH">High</SelectItem><SelectItem value="CRITICAL">Critical</SelectItem></SelectContent></Select></label>
       <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Status<Select value={status} onValueChange={(value) => setStatus(value as TaskStatus)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PENDING">Pending</SelectItem><SelectItem value="IN_PROGRESS">In progress</SelectItem><SelectItem value="COMPLETED">Completed</SelectItem></SelectContent></Select></label>
-      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Deadline<Input name="dueDate" type="date" defaultValue={task?.dueDate ? new Date(task.dueDate).toISOString().split("T")[0] : ""} /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Start date &amp; time<Input name="startDate" type="datetime-local" defaultValue={toDateTimeInput(task?.startDate)} /></label>
+      <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Deadline (end) date &amp; time<Input name="dueDate" type="datetime-local" defaultValue={toDateTimeInput(task?.dueDate)} /></label>
+      {task && (task.startedAt || task.completedAt) && (
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500 dark:bg-slate-950 dark:text-slate-400 sm:col-span-2">
+          Actually started: <strong>{formatDateTime(task.startedAt, "not yet")}</strong> · Actually completed: <strong>{formatDateTime(task.completedAt, "not yet")}</strong>
+          <span className="block text-[10px] text-slate-400">These are recorded automatically when the status changes.</span>
+        </p>
+      )}
       <label className="space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Description<Textarea name="description" rows={4} defaultValue={task?.description || ""} placeholder="Task instructions..." /></label>
-      <Button type="submit" disabled={saving} className="mt-1 bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : task ? "Save changes" : "Create task"}</Button>
+      <Button type="submit" disabled={saving} className="mt-1 bg-brand text-white hover:bg-brand-hover sm:col-span-2">{saving ? "Saving..." : task ? "Save changes" : "Create task"}</Button>
     </form>
   );
 }

@@ -7,7 +7,6 @@ datasource db {
   provider = "mysql"
 }
 
-
 // all the models are defined in the `prisma/schema.prisma` file. You can run `npx prisma generate` to generate the Prisma Client based on the schema.
 
 enum Role {
@@ -30,25 +29,27 @@ enum Status {
 }
 
 model User {
-  id             String    @id @default(uuid())
-  name           String
-  email          String    @unique
-  password       String
-  role           Role      @default(TEAM_MEMBER)
-  phoneNumber    String?
-  bio            String?   @db.Text
-  emailVerified  DateTime?
+  id                String          @id @default(uuid())
+  name              String
+  email             String          @unique
+  password          String
+  role              Role            @default(TEAM_MEMBER)
+  phoneNumber       String?
+  bio               String?         @db.Text
+  emailVerified     DateTime?
   verificationToken String?
-  teamId         String?
-  team           Team?     @relation("TeamMembers", fields: [teamId], references: [id])
-  managedTeam    Team?     @relation("TeamManager")
-  tasks          Task[]    @relation("AssignedTasks")
-  messagesSent   Message[] @relation("SentMessages")
-  messagesRec    Message[] @relation("ReceivedMessages")
-  comments       Comment[]
-  notifications  Notification[]
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  teamId            String?
+  team              Team?           @relation("TeamMembers", fields: [teamId], references: [id])
+  managedTeam       Team?           @relation("TeamManager")
+  tasks             Task[]          @relation("AssignedTasks")
+  messagesSent      Message[]       @relation("SentMessages")
+  messagesRec       Message[]       @relation("ReceivedMessages")
+  comments          Comment[]
+  notifications     Notification[]
+  projectRoles      ProjectMember[]
+  activities        TaskActivity[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@index([email])
   @@index([role])
@@ -78,40 +79,78 @@ model Client {
 }
 
 model Project {
-  id          String    @id @default(uuid())
+  id          String          @id @default(uuid())
   name        String
   description String?
-  status      String    @default("Active")
-  budget      Float     @default(0)
+  status      String          @default("Active")
+  budget      Float           @default(0)
   clientId    String?
-  client      Client?   @relation(fields: [clientId], references: [id])
+  client      Client?         @relation(fields: [clientId], references: [id])
   tasks       Task[]
   finances    Finance[]
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  members     ProjectMember[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   @@index([clientId])
   @@index([status])
 }
 
+// A person working on a project, and the role they play in it
+// (e.g. "Project Lead", "Developer", "Designer", "QA").
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("Member")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
 model Task {
-  id          String     @id @default(uuid())
+  id          String         @id @default(uuid())
   title       String
   description String?
-  priority    Priority   @default(MEDIUM)
-  status      Status     @default(PENDING)
-  dueDate     DateTime?
+  priority    Priority       @default(MEDIUM)
+  status      Status         @default(PENDING)
+  startDate   DateTime? // planned start
+  dueDate     DateTime? // planned end (deadline)
+  startedAt   DateTime? // set automatically when work actually starts
+  completedAt DateTime? // set automatically when the task is completed
   projectId   String?
-  project     Project?   @relation(fields: [projectId], references: [id])
+  project     Project?       @relation(fields: [projectId], references: [id])
   assigneeId  String?
-  assignee    User?      @relation("AssignedTasks", fields: [assigneeId], references: [id])
+  assignee    User?          @relation("AssignedTasks", fields: [assigneeId], references: [id])
   comments    Comment[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  activities  TaskActivity[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   @@index([projectId])
   @@index([assigneeId])
   @@index([status])
+}
+
+// History of everything that happened to a task (created, status changed,
+// reassigned, dates changed, commented, ...).
+model TaskActivity {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String // CREATED, STATUS_CHANGED, ASSIGNED, UPDATED, COMMENTED
+  message   String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([userId])
+  @@index([createdAt])
 }
 
 model Finance {
@@ -133,13 +172,13 @@ model Finance {
 }
 
 model Message {
-  id          String   @id @default(uuid())
-  content     String
-  senderId    String
-  sender      User     @relation("SentMessages", fields: [senderId], references: [id])
-  receiverId  String
-  receiver    User     @relation("ReceivedMessages", fields: [receiverId], references: [id])
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  content    String
+  senderId   String
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id])
+  receiverId String
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id])
+  createdAt  DateTime @default(now())
 }
 
 model Comment {
@@ -165,4 +204,3 @@ model Notification {
   @@index([userId])
   @@index([read])
 }
-

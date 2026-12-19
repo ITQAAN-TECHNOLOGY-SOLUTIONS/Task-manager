@@ -327,7 +327,7 @@ export default function TeamPage() {
               <Building2 className="h-4 w-4" /> New team
             </Button>
           )}
-          <Button className="h-10 bg-[#166534] text-white hover:bg-[#14532d]" onClick={openCreateMember}>
+          <Button className="h-10 bg-brand text-white hover:bg-brand-hover" onClick={openCreateMember}>
             <Plus className="h-4 w-4" /> Add staff member
           </Button>
         </div>
@@ -392,7 +392,7 @@ export default function TeamPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1050px] text-left">
-            <thead className="bg-[#123c2d] text-[10px] font-bold uppercase tracking-wider text-white">
+            <thead className="bg-brand-deep text-[10px] font-bold uppercase tracking-wider text-white">
               <tr>
                 <th className="px-5 py-3.5">No.</th>
                 <th className="px-4 py-3.5">Staff</th>
@@ -570,7 +570,7 @@ export default function TeamPage() {
                 </SelectContent>
               </Select>
             </label>
-            <Button type="submit" disabled={saving} className="mt-2 bg-[#166534] text-white hover:bg-[#14532d] sm:col-span-2">{saving ? "Saving..." : editingMember ? "Save changes" : "Create staff account"}</Button>
+            <Button type="submit" disabled={saving} className="mt-2 bg-brand text-white hover:bg-brand-hover sm:col-span-2">{saving ? "Saving..." : editingMember ? "Save changes" : "Create staff account"}</Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -581,7 +581,7 @@ export default function TeamPage() {
           {viewingMember && (
             <div className="space-y-5 pt-2">
               <div className="flex items-center gap-4 rounded-xl bg-emerald-50/70 p-4 dark:bg-emerald-500/10">
-                <Avatar className="h-14 w-14"><AvatarFallback className="bg-[#166534] font-bold text-white">{initials(viewingMember.name)}</AvatarFallback></Avatar>
+                <Avatar className="h-14 w-14"><AvatarFallback className="bg-brand font-bold text-white">{initials(viewingMember.name)}</AvatarFallback></Avatar>
                 <div><h3 className="font-bold text-slate-900 dark:text-white">{viewingMember.name}</h3><p className="text-xs font-bold text-emerald-800 dark:text-emerald-400">{staffCode(viewingMember.id)}</p></div>
               </div>
               <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -594,7 +594,7 @@ export default function TeamPage() {
                 <p className="flex items-center gap-2"><Mail className="h-4 w-4 text-emerald-700" /> {viewingMember.email}</p>
                 <p className="flex items-center gap-2"><Phone className="h-4 w-4 text-emerald-700" /> {viewingMember.phoneNumber || "No phone number"}</p>
               </div>
-              <Button className="w-full bg-[#166534] text-white hover:bg-[#14532d]" onClick={() => { setViewingMember(null); openEditMember(viewingMember); }}><Pencil /> Edit staff member</Button>
+              <Button className="w-full bg-brand text-white hover:bg-brand-hover" onClick={() => { setViewingMember(null); openEditMember(viewingMember); }}><Pencil /> Edit staff member</Button>
             </div>
           )}
         </DialogContent>
@@ -615,7 +615,7 @@ export default function TeamPage() {
                 </SelectContent>
               </Select>
             </label>
-            <Button type="submit" disabled={saving} className="w-full bg-[#166534] text-white hover:bg-[#14532d]">{saving ? "Saving..." : editingTeam ? "Save team" : "Create team"}</Button>
+            <Button type="submit" disabled={saving} className="w-full bg-brand text-white hover:bg-brand-hover">{saving ? "Saving..." : editingTeam ? "Save team" : "Create team"}</Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -625,7 +625,7 @@ export default function TeamPage() {
           <DialogHeader><DialogTitle>Reset password</DialogTitle><DialogDescription>Set a new password for {resettingMember?.name}.</DialogDescription></DialogHeader>
           <form onSubmit={handleResetPassword} className="space-y-4 pt-2">
             <label className="block space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">New password<Input value={newPassword} onChange={(event) => setNewPassword(event.target.value)} type="password" minLength={6} required /></label>
-            <Button type="submit" disabled={saving} className="w-full bg-[#166534] text-white hover:bg-[#14532d]">{saving ? "Saving..." : "Update password"}</Button>
+            <Button type="submit" disabled={saving} className="w-full bg-brand text-white hover:bg-brand-hover">{saving ? "Saving..." : "Update password"}</Button>
           </form>
         </DialogContent>
       </Dialog>

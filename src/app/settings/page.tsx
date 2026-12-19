@@ -197,7 +197,7 @@ export default function SettingsPage() {
       </div>
 
       {/* 2. Top User Profile Card (Clean standalone banner) */}
-      <div className="relative overflow-hidden rounded-3xl bg-[#123c2d] p-6 sm:p-7 text-white shadow-xl border border-emerald-900">
+      <div className="relative overflow-hidden rounded-3xl bg-brand-deep p-6 sm:p-7 text-white shadow-xl border border-emerald-900">
         <div className="absolute right-0 top-0 -mr-10 -mt-10 h-48 w-48 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
         
         <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
@@ -257,7 +257,7 @@ export default function SettingsPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl font-bold text-xs uppercase tracking-wider transition-all text-left ${
                     isActive
-                      ? "bg-[#123c2d] text-white shadow-md shadow-emerald-950/20 dark:bg-emerald-600"
+                      ? "bg-brand-deep text-white shadow-md shadow-emerald-950/20 dark:bg-emerald-600"
                       : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60"
                   }`}
                 >
@@ -372,7 +372,7 @@ export default function SettingsPage() {
                   <Button 
                     type="submit" 
                     disabled={savingProfile}
-                    className="bg-[#123c2d] hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
+                    className="bg-brand-deep hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
                   >
                     {savingProfile ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -493,7 +493,7 @@ export default function SettingsPage() {
                   <Button 
                     type="submit" 
                     disabled={savingSecurity}
-                    className="bg-[#123c2d] hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
+                    className="bg-brand-deep hover:bg-[#0e3024] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white rounded-2xl px-7 h-11 font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/20 active:scale-95 transition-all gap-2 disabled:opacity-50"
                   >
                     {savingSecurity ? (
                       <Loader2 className="w-4 h-4 animate-spin" />

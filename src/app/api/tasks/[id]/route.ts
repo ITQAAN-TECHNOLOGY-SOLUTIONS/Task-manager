@@ -1,10 +1,79 @@
 import { Priority, Status } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isEnumValue, jsonError, jsonOk, requireAuth } from "@/lib/api";
+import { formatActivityDate, logTaskActivity, STATUS_LABELS, statusTimestamps } from "@/lib/activity";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
 };
+
+type TaskSnapshot = {
+  title: string;
+  description: string | null;
+  priority: string;
+  status: string;
+  startDate: Date | null;
+  dueDate: Date | null;
+  projectId: string | null;
+  assigneeId: string | null;
+  project: { name: string } | null;
+  assignee: { name: string } | null;
+};
+
+function sameTime(a: Date | null, b: Date | null) {
+  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+}
+
+/** Writes one history entry for each thing that changed. */
+async function logTaskChanges(taskId: string, userId: string, before: TaskSnapshot, after: TaskSnapshot) {
+  const entries: { action: "STATUS_CHANGED" | "ASSIGNED" | "UPDATED"; message: string }[] = [];
+
+  if (before.status !== after.status) {
+    entries.push({
+      action: "STATUS_CHANGED",
+      message: `changed status from ${STATUS_LABELS[before.status] ?? before.status} to ${STATUS_LABELS[after.status] ?? after.status}`,
+    });
+  }
+  if (before.assigneeId !== after.assigneeId) {
+    entries.push({
+      action: "ASSIGNED",
+      message: after.assignee
+        ? `assigned the task to ${after.assignee.name}${before.assignee ? ` (was ${before.assignee.name})` : ""}`
+        : `unassigned ${before.assignee?.name ?? "the task"}`,
+    });
+  }
+  if (!sameTime(before.startDate, after.startDate)) {
+    entries.push({
+      action: "UPDATED",
+      message: `changed the start date from ${formatActivityDate(before.startDate)} to ${formatActivityDate(after.startDate)}`,
+    });
+  }
+  if (!sameTime(before.dueDate, after.dueDate)) {
+    entries.push({
+      action: "UPDATED",
+      message: `changed the deadline from ${formatActivityDate(before.dueDate)} to ${formatActivityDate(after.dueDate)}`,
+    });
+  }
+  if (before.priority !== after.priority) {
+    entries.push({ action: "UPDATED", message: `changed priority from ${before.priority} to ${after.priority}` });
+  }
+  if (before.projectId !== after.projectId) {
+    entries.push({
+      action: "UPDATED",
+      message: after.project ? `moved the task to project "${after.project.name}"` : "removed the task from its project",
+    });
+  }
+  if (before.title !== after.title) {
+    entries.push({ action: "UPDATED", message: `renamed the task from "${before.title}" to "${after.title}"` });
+  }
+  if ((before.description ?? "") !== (after.description ?? "")) {
+    entries.push({ action: "UPDATED", message: "updated the description" });
+  }
+
+  for (const entry of entries) {
+    await logTaskActivity({ taskId, userId, ...entry });
+  }
+}
 
 function parseDate(value: unknown) {
   if (!value) return null;
@@ -79,7 +148,19 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const task = await db.task.findUnique({
       where: { id: String(id) },
-      select: { assigneeId: true, status: true },
+      select: {
+        title: true,
+        description: true,
+        priority: true,
+        assigneeId: true,
+        projectId: true,
+        status: true,
+        startDate: true,
+        dueDate: true,
+        startedAt: true,
+        assignee: { select: { name: true } },
+        project: { select: { name: true } },
+      },
     });
 
     if (!task) return jsonError("Task not found", 404);
@@ -96,7 +177,10 @@ export async function PATCH(request: Request, context: RouteContext) {
       description?: string | null;
       priority?: (typeof Priority)[keyof typeof Priority];
       status?: (typeof Status)[keyof typeof Status];
+      startDate?: Date | null;
       dueDate?: Date | null;
+      startedAt?: Date;
+      completedAt?: Date | null;
       projectId?: string | null;
       assigneeId?: string | null;
     } = {};
@@ -124,6 +208,22 @@ export async function PATCH(request: Request, context: RouteContext) {
         }
       }
 
+      if (Object.prototype.hasOwnProperty.call(body, "startDate")) {
+        if (!body.startDate) {
+          data.startDate = null;
+        } else {
+          const startDate = parseDate(body.startDate);
+          if (!startDate) return jsonError("Invalid startDate", 400);
+          data.startDate = startDate;
+        }
+      }
+
+      const nextStart = data.startDate !== undefined ? data.startDate : task.startDate;
+      const nextDue = data.dueDate !== undefined ? data.dueDate : task.dueDate;
+      if (nextStart && nextDue && nextStart > nextDue) {
+        return jsonError("Start date cannot be after the deadline", 400);
+      }
+
       if (Object.prototype.hasOwnProperty.call(body, "projectId")) {
         data.projectId = body.projectId ? String(body.projectId) : null;
       }
@@ -132,6 +232,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         data.assigneeId = body.assigneeId ? String(body.assigneeId) : null;
       }
     }
+
+    if (data.status) Object.assign(data, statusTimestamps(task, data.status));
 
     const updated = await db.task.update({
       where: { id },
@@ -158,14 +260,9 @@ export async function PATCH(request: Request, context: RouteContext) {
                 link: `/tasks?selected=${updated.id}`,
             },
         });
-    } else if (task.status !== updated.status && updated.assigneeId === auth.user.id && (auth.user.role === "ADMIN" || auth.user.role === "MANAGER")) {
-        // Option: Notify admin/manager when a team member finishes a task.
-        // Wait, here team member updates it.
     }
 
-    if (!isPrivileged && isAssignee && task.status !== updated.status) {
-        // notify manager/admin in future
-    }
+    await logTaskChanges(id, auth.user.id, task, updated);
 
     return jsonOk({ data: updated });
   } catch (error) {

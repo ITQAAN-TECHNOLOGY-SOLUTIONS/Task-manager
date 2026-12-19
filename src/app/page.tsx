@@ -220,12 +220,12 @@ export default function Dashboard() {
   const dateRange = `${rangeStart.toLocaleDateString("en-US", { month: "short", day: "numeric" })} - ${today.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 
   const taskStatusData = [
-    { name: "Completed", value: stats?.taskStatus.completed || 0, color: "#14532d" },
+    { name: "Completed", value: stats?.taskStatus.completed || 0, color: "var(--brand)" },
     { name: "In progress", value: stats?.taskStatus.inProgress || 0, color: "#22c55e" },
     { name: "Pending", value: stats?.taskStatus.pending || 0, color: "#bbf7d0" },
   ];
   const priorityData = [
-    { name: "Low", value: stats?.priorityBreakdown.LOW || 0, color: "#14532d" },
+    { name: "Low", value: stats?.priorityBreakdown.LOW || 0, color: "var(--brand)" },
     { name: "Medium", value: stats?.priorityBreakdown.MEDIUM || 0, color: "#4ade80" },
     { name: "High", value: stats?.priorityBreakdown.HIGH || 0, color: "#f59e0b" },
     { name: "Critical", value: stats?.priorityBreakdown.CRITICAL || 0, color: "#ef4444" },
@@ -353,7 +353,7 @@ export default function Dashboard() {
                 <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#94a3b8", fontSize: 11 }} />
                 <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: "#94a3b8", fontSize: 11 }} />
                 <Tooltip contentStyle={{ borderRadius: 10, border: "1px solid #e2e8f0", fontSize: 12 }} />
-                <Line type="monotone" dataKey="created" name="Created" stroke="#14532d" strokeWidth={3} dot={{ r: 3, fill: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} />
+                <Line type="monotone" dataKey="created" name="Created" stroke="var(--brand)" strokeWidth={3} dot={{ r: 3, fill: "#fff", strokeWidth: 2 }} activeDot={{ r: 5 }} />
                 <Line type="monotone" dataKey="due" name="Due" stroke="#4ade80" strokeWidth={2} dot={{ r: 2 }} />
               </LineChart>
             </ResponsiveContainer>

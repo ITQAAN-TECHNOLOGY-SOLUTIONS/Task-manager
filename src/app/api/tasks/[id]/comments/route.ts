@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireAuth } from "@/lib/api";
+import { logTaskActivity } from "@/lib/activity";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -79,6 +80,13 @@ export async function POST(request: Request, context: RouteContext) {
     });
 
     const snippet = text.slice(0, 80) + (text.length > 80 ? "..." : "");
+
+    await logTaskActivity({
+      taskId: id,
+      userId: auth.user.id,
+      action: "COMMENTED",
+      message: `commented: "${snippet}"`,
+    });
 
     // If commenter is Admin/Manager → notify the assignee (team member)
     if (
