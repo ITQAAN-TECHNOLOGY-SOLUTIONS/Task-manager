@@ -158,3 +158,4 @@ Visit: `http://localhost:3000`
 - Professional UI
 - Fully responsive
 - Touch-friendly
+-ui friandly 
